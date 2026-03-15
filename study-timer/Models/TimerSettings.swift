@@ -1,0 +1,48 @@
+//
+//  TimerSettings.swift
+//  study-timer
+//
+//  Focus Study Timer – Pomodoro timer settings model.
+//
+
+import Foundation
+
+/// User-configurable durations and Pomodoro cycle rules.
+struct TimerSettings: Codable, Equatable, Sendable {
+    /// Study session length in minutes (default 25).
+    var studyMinutes: Int = 25
+    /// Short break length in minutes (default 5).
+    var shortBreakMinutes: Int = 5
+    /// Long break length in minutes (default 15).
+    var longBreakMinutes: Int = 15
+    /// Number of study sessions before a long break (default 4).
+    var sessionsBeforeLongBreak: Int = 4
+    /// Whether the timer should auto-start the next session.
+    var autoStartNextSession: Bool = false
+    /// Daily study goal in minutes shown on the stats dashboard (default 120).
+    var dailyGoalMinutes: Int = 120
+
+    // MARK: - Computed helpers
+
+    var studyDuration: TimeInterval { TimeInterval(studyMinutes * 60) }
+    var shortBreakDuration: TimeInterval { TimeInterval(shortBreakMinutes * 60) }
+    var longBreakDuration: TimeInterval { TimeInterval(longBreakMinutes * 60) }
+
+    // MARK: - Persistence via UserDefaults
+
+    private static let key = "com.focusstudytimer.settings"
+
+    func save() {
+        if let data = try? JSONEncoder().encode(self) {
+            UserDefaults.standard.set(data, forKey: Self.key)
+        }
+    }
+
+    static func load() -> TimerSettings {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let settings = try? JSONDecoder().decode(TimerSettings.self, from: data) else {
+            return TimerSettings()
+        }
+        return settings
+    }
+}
