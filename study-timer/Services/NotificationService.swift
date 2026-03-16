@@ -16,15 +16,18 @@ final class NotificationService {
 
     // MARK: - Permission
 
-    /// Request notification authorization. Call early in the app lifecycle.
+    /// Request notification authorization only when not yet decided by the user.
     func requestPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(
-            options: [.alert, .sound, .badge]
-        ) { granted, error in
-            if let error = error {
-                print("Notification permission error: \(error.localizedDescription)")
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            guard settings.authorizationStatus == .notDetermined else { return }
+            UNUserNotificationCenter.current().requestAuthorization(
+                options: [.alert, .sound, .badge]
+            ) { granted, error in
+                if let error = error {
+                    print("Notification permission error: \(error.localizedDescription)")
+                }
+                print("Notification permission granted: \(granted)")
             }
-            print("Notification permission granted: \(granted)")
         }
     }
 

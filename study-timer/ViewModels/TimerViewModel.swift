@@ -22,6 +22,7 @@ final class TimerViewModel: ObservableObject {
     @Published var completedSessions: Int = 0
     @Published var isFocusMode: Bool = false
     @Published var settings: TimerSettings = .load()
+    @Published var clockStyle: ClockStyle = .ring
     @Published var currentTaskLabel: String? = nil
     @Published var showConfetti: Bool = false
 
@@ -36,6 +37,7 @@ final class TimerViewModel: ObservableObject {
 
     // Latest completed session reference (for reflection save-back)
     private var lastCompletedSession: StudySession?
+    private var pendingInterstitialAfterReflection = false
     // Set when the user explicitly resets mid-event so the next start ignores
     // the still-active calendar event and uses manual settings instead.
     private var skipCalendarOnNextStart = false
@@ -58,6 +60,7 @@ final class TimerViewModel: ObservableObject {
         let mins = Int(s.studyDuration) / 60
         let secs = Int(s.studyDuration) % 60
         _formattedTime = Published(initialValue: String(format: "%02d:%02d", mins, secs))
+        _clockStyle = Published(initialValue: s.clockStyle)
         bindTimerService()
         setupSessionCallbacks()
         observeSiriCommands()
@@ -205,8 +208,10 @@ final class TimerViewModel: ObservableObject {
                 )
             }
 
-            // Show interstitial ad periodically
-            InterstitialAdManager.shared.onSessionComplete()
+            // Queue the ad until the reflection flow is fully dismissed.
+            if sessionType == .study {
+                self.pendingInterstitialAfterReflection = true
+            }
 
             // End Live Activity
             LiveActivityService.shared.endActivity()
@@ -222,6 +227,7 @@ final class TimerViewModel: ObservableObject {
 
     func startStudy() {
         timerService.updateSettings(settings)
+        pendingInterstitialAfterReflection = false
         sessionStartDate = Date()
         // If there is an active or upcoming calendar event, match its duration and use its title.
         // Skipped if the user just explicitly reset (they chose to abandon the calendar event).
@@ -241,6 +247,12 @@ final class TimerViewModel: ObservableObject {
         if AmbientSoundService.shared.currentSound != .none {
             AmbientSoundService.shared.play()
         }
+    }
+
+    func handleReflectionSheetDismissed() {
+        guard pendingInterstitialAfterReflection else { return }
+        pendingInterstitialAfterReflection = false
+        InterstitialAdManager.shared.onCompletedStudySession()
     }
 
     func pause() {

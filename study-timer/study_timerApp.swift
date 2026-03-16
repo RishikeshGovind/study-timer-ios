@@ -7,6 +7,10 @@
 
 import SwiftUI
 import SwiftData
+import UIKit
+#if canImport(GoogleMobileAds)
+import GoogleMobileAds
+#endif
 
 @main
 struct study_timerApp: App {
@@ -44,7 +48,12 @@ struct study_timerApp: App {
                 let context = sharedModelContainer.mainContext
                 timerVM.configure(modelContext: context)
                 statsVM.configure(modelContext: context)
-                NotificationService.shared.requestPermission()
+#if canImport(GoogleMobileAds)
+                MobileAds.shared.start(completionHandler: nil)
+#endif
+                InterstitialAdManager.shared.preloadIfNeeded()
+                AdPolicyManager.shared.appDidBecomeActive()
+                Task { await PremiumAccess.shared.refreshEntitlements() }
                 // Restore timer state if app was killed
                 timerVM.restorePersistedState()
                 // Init watch connectivity
@@ -57,6 +66,12 @@ struct study_timerApp: App {
                 DailyReminderService.shared.scheduleReminder()
                 // Register Home Screen Quick Actions
                 QuickActionsHandler.shared.registerShortcuts()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                AdPolicyManager.shared.appDidBecomeActive()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                AdPolicyManager.shared.appWillResignActive()
             }
         }
     }

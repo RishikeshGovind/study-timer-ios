@@ -33,8 +33,6 @@ struct StatsDashboardView: View {
                 sessionsHeatStrip
                 weeklySubjectDonut
                 detailedStatsLink
-                AdBannerView()
-                    .padding(.horizontal)
             }
             .padding(.horizontal)
             .padding(.top, 12)

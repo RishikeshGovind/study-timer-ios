@@ -29,7 +29,6 @@ struct ContentView: View {
                 StatsDashboardView()
                     .environmentObject(statsVM)
                     .environmentObject(theme)
-                    .environmentObject(timerVM)
             }
             .tag(1)
             .tabItem {
@@ -43,16 +42,6 @@ struct ContentView: View {
             .tag(2)
             .tabItem {
                 Label("History", systemImage: "clock.arrow.circlepath")
-            }
-
-            NavigationStack {
-                DayTimelineView()
-                    .environmentObject(timerVM)
-                    .environmentObject(theme)
-            }
-            .tag(4)
-            .tabItem {
-                Label("Timeline", systemImage: "calendar.day.timeline.left")
             }
 
             NavigationStack {

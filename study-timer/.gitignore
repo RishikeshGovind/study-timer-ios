@@ -1,0 +1,32 @@
+# Xcode user-specific data
+xcuserdata/
+**/xcuserdata/
+*.xcuserstate
+
+# Xcode workspace/user settings
+*.xcworkspace/xcuserdata/
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Build artifacts
+DerivedData/
+build/
+
+# Fastlane / screenshots (optional)
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output
+
+# Secrets and local env files
+.env
+.env.*
+*.secret
+*.key
+*.p12
+*.mobileprovision
+
+# macOS
+.DS_Store

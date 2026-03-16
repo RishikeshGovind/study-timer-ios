@@ -11,6 +11,7 @@ struct SettingsView: View {
     @EnvironmentObject var timerVM: TimerViewModel
     @EnvironmentObject var statsVM: StatsViewModel
     @EnvironmentObject var theme: ThemeManager
+    @ObservedObject private var premium = PremiumAccess.shared
     @State private var iCloudSyncEnabled: Bool = UserDefaults.standard.bool(forKey: "iCloudSyncEnabled")
     @State private var dailyReminderEnabled: Bool = DailyReminderService.shared.isEnabled
     @State private var reminderTime: Date = {
@@ -37,6 +38,26 @@ struct SettingsView: View {
                 Stepper("Daily goal: \(timerVM.settings.dailyGoalMinutes) min", value: $timerVM.settings.dailyGoalMinutes, in: 10...480, step: 10)
             } header: {
                 sectionHeader("Timer")
+            }
+            
+            Section {
+                NavigationLink {
+                    ClockStylePickerView()
+                        .environmentObject(timerVM)
+                } label: {
+                    HStack {
+                        settingsIcon(timerVM.clockStyle.icon)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Clock Style")
+                            Text(timerVM.clockStyle.rawValue)
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.5))
+                        }
+                        Spacer()
+                    }
+                }
+            } header: {
+                sectionHeader("Display")
             }
 
             Section {
@@ -181,6 +202,30 @@ struct SettingsView: View {
                 }
             } header: {
                 sectionHeader("Achievements")
+            }
+
+            Section {
+                NavigationLink {
+                    PremiumStoreView()
+                } label: {
+                    HStack(spacing: 14) {
+                        settingsIcon(premium.isPremium ? "checkmark.seal.fill" : "star.circle.fill")
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(premium.isPremium ? "Premium" : "Go Premium")
+                            Text(premium.isPremium ? "All ads are off across the app" : "Remove all ads across the app with a one-time upgrade")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.5))
+                        }
+                        Spacer()
+                        if premium.isPremium {
+                            Text("ACTIVE")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.green)
+                        }
+                    }
+                }
+            } header: {
+                sectionHeader("Premium")
             }
 
             Section {

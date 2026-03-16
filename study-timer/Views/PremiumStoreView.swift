@@ -15,7 +15,7 @@ enum PremiumProduct: String, CaseIterable {
     case premium = "com.focusstudytimer.premium"
 
     var displayName: String { "Focus Timer Premium" }
-    var description: String { "Unlock advanced stats, unlimited customization & extra widgets." }
+    var description: String { "Remove all ads across the app with a one-time purchase." }
 }
 
 // MARK: - Store Manager
@@ -27,6 +27,7 @@ final class StoreManager: ObservableObject {
     @Published var isLoading: Bool = false
 
     init() {
+        isPremium = PremiumAccess.shared.isPremium
         // Check previously purchased entitlements on launch.
         Task { await checkEntitlements() }
     }
@@ -51,6 +52,7 @@ final class StoreManager: ObservableObject {
             case .success(let verification):
                 let transaction = try checkVerified(verification)
                 isPremium = true
+                PremiumAccess.shared.setPremium(true)
                 await transaction.finish()
             case .userCancelled:
                 break
@@ -85,11 +87,13 @@ final class StoreManager: ObservableObject {
             if case .verified(let transaction) = result {
                 if transaction.productID == PremiumProduct.premium.rawValue {
                     isPremium = true
+                    PremiumAccess.shared.setPremium(true)
                     return
                 }
             }
         }
         isPremium = false
+        PremiumAccess.shared.setPremium(false)
     }
 
     enum StoreError: Error {
@@ -115,7 +119,7 @@ struct PremiumStoreView: View {
                         .font(.title)
                         .fontWeight(.bold)
 
-                    Text("Supercharge your study sessions")
+                    Text("A one-time upgrade for an ad-free study experience")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.5))
                 }
@@ -123,16 +127,15 @@ struct PremiumStoreView: View {
 
                 // Features list
                 VStack(alignment: .leading, spacing: 16) {
-                    featureRow(icon: "chart.bar.fill", title: "Advanced Statistics", description: "Detailed weekly & monthly analytics")
-                    featureRow(icon: "slider.horizontal.3", title: "Unlimited Customization", description: "Custom durations, sounds & themes")
-                    featureRow(icon: "widget.small", title: "Extra Widgets", description: "Additional Home Screen & Lock Screen widgets")
-                    featureRow(icon: "sparkles", title: "Priority Support", description: "Get help when you need it")
+                    featureRow(icon: "nosign", title: "All Ads Removed", description: "No banners or post-session ads anywhere in the app")
+                    featureRow(icon: "sparkles", title: "Cleaner Sessions", description: "Finish study sessions without post-session ad interruptions")
+                    featureRow(icon: "checkmark.shield", title: "One-Time Unlock", description: "Pay once and keep the app ad-free on your account")
                 }
                 .padding(.horizontal, 24)
 
                 // Purchase button
                 if store.isPremium {
-                    Label("Premium Active", systemImage: "checkmark.seal.fill")
+                    Label("Premium Active • Ads Off", systemImage: "checkmark.seal.fill")
                         .font(.headline)
                         .foregroundStyle(.green)
                         .padding()
