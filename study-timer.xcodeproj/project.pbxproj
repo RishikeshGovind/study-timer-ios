@@ -286,6 +286,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "study-timer/Info.plist";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Focus Study Timer uses full calendar access to read events and help align study sessions with your schedule.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "Focus Study Timer uses your calendar to suggest study durations and show your plan timeline.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
@@ -323,6 +324,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "study-timer/Info.plist";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Focus Study Timer uses full calendar access to read events and help align study sessions with your schedule.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "Focus Study Timer uses your calendar to suggest study durations and show your plan timeline.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;

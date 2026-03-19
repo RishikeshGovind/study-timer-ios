@@ -15,6 +15,14 @@ enum SessionType: String, Codable {
     case longBreak
 }
 
+enum SessionOutcome: String, Codable {
+    case timerCompleted
+    case finishedEarly
+    case skipped
+    case reset
+    case interrupted
+}
+
 /// A single completed (or abandoned) study / break session.
 @Model
 final class StudySession {
@@ -24,8 +32,10 @@ final class StudySession {
     var endDate: Date
     var durationSeconds: Int   // planned duration
     var completedSeconds: Int  // actual focused seconds
-    var wasCompleted: Bool
+    var wasCompleted: Bool     // successful outcome, not strictly full timer completion
     var taskLabelName: String? // optional subject tag
+    var outcomeRaw: String?
+    var cycleCreditOverride: Bool?
 
     // Intention & Reflection
     var intention: String?       // what the student planned to accomplish
@@ -42,6 +52,8 @@ final class StudySession {
          durationSeconds: Int,
          completedSeconds: Int,
          wasCompleted: Bool,
+         outcome: SessionOutcome? = nil,
+         earnedCycleCredit: Bool? = nil,
          taskLabelName: String? = nil,
          intention: String? = nil) {
         self.id = UUID()
@@ -52,10 +64,38 @@ final class StudySession {
         self.completedSeconds = completedSeconds
         self.wasCompleted = wasCompleted
         self.taskLabelName = taskLabelName
+        self.outcomeRaw = outcome?.rawValue
+        self.cycleCreditOverride = earnedCycleCredit
         self.intention = intention
     }
 
     var sessionType: SessionType {
         SessionType(rawValue: type) ?? .study
+    }
+
+    var outcome: SessionOutcome {
+        if let outcomeRaw, let outcome = SessionOutcome(rawValue: outcomeRaw) {
+            return outcome
+        }
+        return wasCompleted ? .timerCompleted : .interrupted
+    }
+
+    var earnedCycleCredit: Bool {
+        cycleCreditOverride ?? wasCompleted
+    }
+
+    var outcomeLabel: String {
+        switch outcome {
+        case .timerCompleted:
+            return "Timer Complete"
+        case .finishedEarly:
+            return "Finished Early"
+        case .skipped:
+            return "Skipped"
+        case .reset:
+            return "Reset"
+        case .interrupted:
+            return "Interrupted"
+        }
     }
 }

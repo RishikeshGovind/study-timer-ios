@@ -36,7 +36,7 @@ final class TimerService: ObservableObject {
     private var pausedRemaining: TimeInterval = 0
 
     // Callbacks
-    var onSessionComplete: ((SessionType) -> Void)?
+    var onSessionComplete: ((SessionType, SessionOutcome, Bool, Int) -> Void)?
 
     // MARK: - Init
 
@@ -97,7 +97,40 @@ final class TimerService: ObservableObject {
 
     /// Skip the current phase and move to the next one.
     func skip() {
-        completeCurrentPhase()
+        advanceCurrentPhase(didComplete: false)
+    }
+
+    /// Mark the current study session as successfully finished before the timer ends.
+    func finishStudyEarly(awardCycleCredit: Bool) {
+        guard phase == .study else { return }
+        let actualSeconds = max(totalSeconds - remainingSeconds, 0)
+
+        stopTicking()
+        isRunning = false
+        remainingSeconds = 0
+        targetDate = nil
+        pausedRemaining = 0
+
+        if awardCycleCredit {
+            completedStudySessions += 1
+        }
+
+        onSessionComplete?(.study, .finishedEarly, awardCycleCredit, actualSeconds)
+
+        let shouldTakeLongBreak = awardCycleCredit && completedStudySessions % settings.sessionsBeforeLongBreak == 0
+        if shouldTakeLongBreak {
+            if settings.autoStartNextSession {
+                startLongBreak()
+            } else {
+                phase = .idle
+            }
+        } else {
+            if settings.autoStartNextSession {
+                startShortBreak()
+            } else {
+                phase = .idle
+            }
+        }
     }
 
     /// Convenience: start or resume depending on state.
@@ -107,6 +140,11 @@ final class TimerService: ObservableObject {
         } else if !isRunning {
             resume()
         }
+    }
+
+    /// Reset completed study cycle count, used when applying a new focus profile.
+    func resetCycleCount() {
+        completedStudySessions = 0
     }
 
     // MARK: - Phase management
@@ -123,17 +161,26 @@ final class TimerService: ObservableObject {
     }
 
     private func completeCurrentPhase() {
+        advanceCurrentPhase(didComplete: true)
+    }
+
+    private func advanceCurrentPhase(didComplete: Bool) {
         let finishedPhase = phase
         stopTicking()
         isRunning = false
+        remainingSeconds = 0
+        targetDate = nil
+        pausedRemaining = 0
 
-        // Convert phase to SessionType for callback
         switch finishedPhase {
         case .study:
-            completedStudySessions += 1
-            onSessionComplete?(.study)
-            // Determine next break type
-            if completedStudySessions % settings.sessionsBeforeLongBreak == 0 {
+            if didComplete {
+                completedStudySessions += 1
+                onSessionComplete?(.study, .timerCompleted, true, totalSeconds)
+            }
+
+            let shouldTakeLongBreak = didComplete && completedStudySessions % settings.sessionsBeforeLongBreak == 0
+            if shouldTakeLongBreak {
                 if settings.autoStartNextSession {
                     startLongBreak()
                 } else {
@@ -147,14 +194,18 @@ final class TimerService: ObservableObject {
                 }
             }
         case .shortBreak:
-            onSessionComplete?(.shortBreak)
+            if didComplete {
+                onSessionComplete?(.shortBreak, .timerCompleted, false, totalSeconds)
+            }
             if settings.autoStartNextSession {
                 startStudy()
             } else {
                 phase = .idle
             }
         case .longBreak:
-            onSessionComplete?(.longBreak)
+            if didComplete {
+                onSessionComplete?(.longBreak, .timerCompleted, false, totalSeconds)
+            }
             if settings.autoStartNextSession {
                 startStudy()
             } else {

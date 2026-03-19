@@ -25,8 +25,13 @@ fastlane/test_output
 .env.*
 *.secret
 *.key
+*.pem
+*.cer
+*.csr
+*.p8
 *.p12
 *.mobileprovision
+AuthKey_*.p8
 
 # macOS
 .DS_Store

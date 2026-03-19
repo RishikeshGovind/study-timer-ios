@@ -4,9 +4,9 @@
 <dict>
 	<key>GADApplicationIdentifier</key>
 	<string>ca-app-pub-3384711808308668~3009751498</string>
-	<key>NSCalendarsUsageDescription
-NSCalendarsUsageDescription
-NSCalendarsUsageDescription</key>
-	<string></string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Focus Timer uses your calendar to match study sessions to scheduled events and show plan-versus-reality timelines.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Focus Timer uses your calendar to match study sessions to scheduled events and show plan-versus-reality timelines.</string>
 </dict>
 </plist>

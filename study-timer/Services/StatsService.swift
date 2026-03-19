@@ -28,6 +28,8 @@ final class StatsService {
                        durationSeconds: Int,
                        completedSeconds: Int,
                        wasCompleted: Bool,
+                       outcome: SessionOutcome? = nil,
+                       earnedCycleCredit: Bool? = nil,
                        taskLabelName: String? = nil,
                        intention: String? = nil,
                        distractions: String? = nil) {
@@ -38,6 +40,8 @@ final class StatsService {
             durationSeconds: durationSeconds,
             completedSeconds: completedSeconds,
             wasCompleted: wasCompleted,
+            outcome: outcome,
+            earnedCycleCredit: earnedCycleCredit,
             taskLabelName: taskLabelName,
             intention: intention
         )
@@ -94,19 +98,10 @@ final class StatsService {
             ))
         }
 
-        // Current streak: consecutive days with at least one completed session
-        var streak = 0
-        var checkDate = today
-        while true {
-            let sessions = studySessions(for: checkDate)
-            if sessions.contains(where: \.wasCompleted) {
-                streak += 1
-                guard let prev = calendar.date(byAdding: .day, value: -1, to: checkDate) else { break }
-                checkDate = prev
-            } else {
-                break
-            }
-        }
+        let allPredicate = #Predicate<StudySession> { $0.type == "study" }
+        let allDescriptor = FetchDescriptor<StudySession>(predicate: allPredicate)
+        let allSessions = (try? modelContext.fetch(allDescriptor)) ?? []
+        let streak = StudySessionAnalytics.activeStreak(from: allSessions, referenceDate: today, calendar: calendar)
 
         return StudyStats(
             todayStudySeconds: todayStudySeconds,

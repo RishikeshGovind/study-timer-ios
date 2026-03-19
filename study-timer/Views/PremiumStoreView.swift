@@ -15,7 +15,7 @@ enum PremiumProduct: String, CaseIterable {
     case premium = "com.focusstudytimer.premium"
 
     var displayName: String { "Focus Timer Premium" }
-    var description: String { "Remove all ads across the app with a one-time purchase." }
+    var description: String { "Remove ad interruptions with a one-time purchase." }
 }
 
 // MARK: - Store Manager
@@ -119,7 +119,7 @@ struct PremiumStoreView: View {
                         .font(.title)
                         .fontWeight(.bold)
 
-                    Text("A one-time upgrade for an ad-free study experience")
+                    Text("A one-time upgrade for a calmer, ad-free timer experience")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.5))
                 }
@@ -127,9 +127,9 @@ struct PremiumStoreView: View {
 
                 // Features list
                 VStack(alignment: .leading, spacing: 16) {
-                    featureRow(icon: "nosign", title: "All Ads Removed", description: "No banners or post-session ads anywhere in the app")
-                    featureRow(icon: "sparkles", title: "Cleaner Sessions", description: "Finish study sessions without post-session ad interruptions")
-                    featureRow(icon: "checkmark.shield", title: "One-Time Unlock", description: "Pay once and keep the app ad-free on your account")
+                    featureRow(icon: "nosign", title: "Session Ads Removed", description: "Finish study sessions without post-session ad interruptions")
+                    featureRow(icon: "sparkles", title: "Cleaner Focus Flow", description: "Keep the timer experience quieter and less distracting")
+                    featureRow(icon: "checkmark.shield", title: "One-Time Unlock", description: "Pay once and keep premium access on your account")
                 }
                 .padding(.horizontal, 24)
 

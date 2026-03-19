@@ -119,16 +119,35 @@ struct FocusProfilesView: View {
     }
 
     private func applyProfile(_ profile: FocusProfile) {
-        timerVM.settings = profile.asTimerSettings
-        timerVM.saveSettings()
+        applySettings(
+            study: profile.studyMinutes,
+            short: profile.shortBreakMinutes,
+            long: profile.longBreakMinutes,
+            sessions: profile.sessionsBeforeLongBreak
+        )
     }
 
     private func applySettings(study: Int, short: Int, long: Int, sessions: Int) {
-        timerVM.settings.studyMinutes = study
-        timerVM.settings.shortBreakMinutes = short
-        timerVM.settings.longBreakMinutes = long
-        timerVM.settings.sessionsBeforeLongBreak = sessions
+        let wasPaused = !timerVM.isRunning && timerVM.phase != .idle
+
+        var updated = timerVM.settings
+        updated.studyMinutes = study
+        updated.shortBreakMinutes = short
+        updated.longBreakMinutes = long
+        updated.sessionsBeforeLongBreak = sessions
+        timerVM.settings = updated
         timerVM.saveSettings()
+        timerVM.resetCycleCount()
+
+        // If paused, close out the partial session first, then restart with the profile.
+        if wasPaused {
+            timerVM.reset()
+        }
+
+        // Start immediately and return user to Timer tab when idle/paused.
+        if timerVM.phase == .idle && !timerVM.isRunning {
+            NotificationCenter.default.post(name: .quickActionStartTimer, object: nil)
+        }
     }
 
     private func deleteProfiles(at offsets: IndexSet) {

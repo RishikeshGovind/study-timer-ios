@@ -36,6 +36,73 @@ extension AccentTheme {
 }
 
 extension ThemeManager {
+    struct StatsPalette {
+        let bgTop = Color(red: 0.03, green: 0.08, blue: 0.22)
+        let bgMid = Color(red: 0.03, green: 0.06, blue: 0.18)
+        let bgBottom = Color(red: 0.02, green: 0.04, blue: 0.12)
+
+        let card = Color.white.opacity(0.07)
+        let cardRaised = Color.white.opacity(0.10)
+        let cardHero = Color.white.opacity(0.13)
+        let strokeSoft = Color.white.opacity(0.12)
+        let strokeStrong = Color.white.opacity(0.20)
+
+        let cyan = Color(red: 0.31, green: 0.78, blue: 1.00)
+        let magenta = Color(red: 0.84, green: 0.39, blue: 0.96)
+        let amber = Color(red: 1.00, green: 0.72, blue: 0.31)
+        let mint = Color(red: 0.39, green: 0.90, blue: 0.75)
+        let coral = Color(red: 1.00, green: 0.46, blue: 0.56)
+
+        let textPrimary = Color.white
+        let textSecondary = Color.white.opacity(0.72)
+        let textMuted = Color.white.opacity(0.52)
+    }
+
+    var statsPalette: StatsPalette {
+        StatsPalette()
+    }
+
+    var statsBackgroundGradient: LinearGradient {
+        let palette = statsPalette
+        return LinearGradient(
+            colors: [palette.bgTop, palette.bgMid, palette.bgBottom],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    var surfaceBase: Color {
+        Color.white.opacity(0.05)
+    }
+
+    var surfaceElevated: Color {
+        Color.white.opacity(0.08)
+    }
+
+    var surfaceHero: Color {
+        Color.white.opacity(0.11)
+    }
+
+    var borderSoft: Color {
+        Color.white.opacity(0.10)
+    }
+
+    var borderStrong: Color {
+        Color.white.opacity(0.18)
+    }
+
+    var textSecondary: Color {
+        Color.white.opacity(0.65)
+    }
+
+    var textMuted: Color {
+        Color.white.opacity(0.5)
+    }
+
+    var chartGrid: Color {
+        Color.white.opacity(0.14)
+    }
+
     var appBackgroundGradient: LinearGradient {
         LinearGradient(
             colors: [
@@ -62,41 +129,71 @@ struct AppBackground: View {
 
     var body: some View {
         ZStack {
-            theme.appBackgroundGradient
+            theme.statsBackgroundGradient
                 .ignoresSafeArea()
 
             Circle()
-                .fill(theme.accentTheme.color.opacity(0.24))
+                .fill(theme.statsPalette.cyan.opacity(0.24))
                 .frame(width: 360, height: 360)
                 .blur(radius: 70)
                 .offset(x: -110, y: -250)
 
             Circle()
-                .fill(theme.accentTheme.secondaryColor.opacity(0.18))
+                .fill(theme.statsPalette.magenta.opacity(0.16))
                 .frame(width: 300, height: 300)
                 .blur(radius: 75)
                 .offset(x: 130, y: 280)
+
+            Circle()
+                .fill(theme.statsPalette.amber.opacity(0.14))
+                .frame(width: 260, height: 260)
+                .blur(radius: 80)
+                .offset(x: 160, y: -260)
         }
         .allowsHitTesting(false)
     }
 }
 
 struct GlassCardModifier: ViewModifier {
+    let level: GlassCardLevel
+
+    private var fillOpacity: Double {
+        switch level {
+        case .base: return 0.07
+        case .raised: return 0.09
+        case .hero: return 0.12
+        }
+    }
+
+    private var borderOpacity: Double {
+        switch level {
+        case .base: return 0.10
+        case .raised: return 0.14
+        case .hero: return 0.20
+        }
+    }
+
     func body(content: Content) -> some View {
         content
             .background(
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(Color.white.opacity(0.07))
+                    .fill(Color.white.opacity(fillOpacity))
                     .overlay(
                         RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                            .strokeBorder(Color.white.opacity(borderOpacity), lineWidth: 1)
                     )
             )
     }
 }
 
+enum GlassCardLevel {
+    case base
+    case raised
+    case hero
+}
+
 extension View {
-    func glassCard() -> some View {
-        modifier(GlassCardModifier())
+    func glassCard(level: GlassCardLevel = .base) -> some View {
+        modifier(GlassCardModifier(level: level))
     }
 }

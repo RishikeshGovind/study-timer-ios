@@ -191,6 +191,17 @@ struct TimerView: View {
             NavigationStack { FocusScoreView() }
                 .presentationDetents([.large])
         }
+        .confirmationDialog("End Study Session", isPresented: $viewModel.showStudyEndOptions, titleVisibility: .visible) {
+            Button("Finish Early") {
+                viewModel.finishEarly()
+            }
+            Button("Skip Session", role: .destructive) {
+                viewModel.skip()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Finish early if you completed the work. Skip if you want to abandon this session.")
+        }
         .onAppear {
             withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {
                 glowPulse = true
@@ -601,6 +612,7 @@ struct TimerView: View {
                 stepperBtn("minus") {
                     guard viewModel.settings.studyMinutes > 1 else { return }
                     viewModel.settings.studyMinutes -= 1
+                    viewModel.noteManualDurationSelection()
                     viewModel.saveSettings()
                     viewModel.formattedTime = String(format: "%02d:00", viewModel.settings.studyMinutes)
                 }
@@ -611,6 +623,7 @@ struct TimerView: View {
                 stepperBtn("plus") {
                     guard viewModel.settings.studyMinutes < 120 else { return }
                     viewModel.settings.studyMinutes += 1
+                    viewModel.noteManualDurationSelection()
                     viewModel.saveSettings()
                     viewModel.formattedTime = String(format: "%02d:00", viewModel.settings.studyMinutes)
                 }
@@ -658,6 +671,7 @@ struct TimerView: View {
         let sel = viewModel.settings.studyMinutes == minutes
         Button {
             viewModel.settings.studyMinutes = minutes
+            viewModel.noteManualDurationSelection()
             viewModel.saveSettings()
             viewModel.formattedTime = String(format: "%02d:00", minutes)
         } label: {
@@ -722,8 +736,15 @@ struct TimerView: View {
 
             Spacer()
 
-            Button { HapticsService.shared.buttonTap(); viewModel.skip() } label: {
-                Image(systemName: "forward.fill")
+            Button {
+                HapticsService.shared.buttonTap()
+                if viewModel.phase == .study {
+                    viewModel.showStudyEndOptions = true
+                } else {
+                    viewModel.skip()
+                }
+            } label: {
+                Image(systemName: viewModel.phase == .study ? "checkmark.circle.fill" : "forward.fill")
                     .font(.system(size: 19, weight: .semibold))
                     .frame(width: 52, height: 52)
                     .foregroundStyle(.white.opacity(0.75))
@@ -733,7 +754,7 @@ struct TimerView: View {
             }
             .disabled(viewModel.phase == .idle)
             .opacity(viewModel.phase == .idle ? 0.3 : 1.0)
-            .accessibilityLabel("Skip")
+            .accessibilityLabel(viewModel.phase == .study ? "Finish Study Options" : "Skip")
         }
     }
 }

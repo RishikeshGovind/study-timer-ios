@@ -22,6 +22,13 @@ struct CalendarEvent: Identifiable {
     var durationMinutes: Int { Int(endDate.timeIntervalSince(startDate) / 60) }
 }
 
+struct CalendarStudyMatch {
+    let identifier: String
+    let title: String
+    let duration: TimeInterval
+    let endDate: Date
+}
+
 @MainActor
 final class CalendarService: ObservableObject {
 
@@ -40,15 +47,14 @@ final class CalendarService: ObservableObject {
 
     func requestAccess() async {
         do {
-            let granted: Bool
             if #available(iOS 17, *) {
-                granted = try await eventStore.requestFullAccessToEvents()
+                _ = try await eventStore.requestFullAccessToEvents()
             } else {
-                granted = try await eventStore.requestAccess(to: .event)
+                _ = try await eventStore.requestAccess(to: .event)
             }
-            authStatus = granted ? .fullAccess : .denied
+            authStatus = EKEventStore.authorizationStatus(for: .event)
         } catch {
-            authStatus = .denied
+            authStatus = EKEventStore.authorizationStatus(for: .event)
         }
     }
 
@@ -97,6 +103,11 @@ final class CalendarService: ObservableObject {
     /// - If it hasn't started yet, returns the full event duration.
     /// Returns nil when calendar access isn't granted or no event is found.
     func bestStudyEvent(lookahead: TimeInterval = 300) -> (duration: TimeInterval, title: String)? {
+        guard let match = bestStudyEventDetails(lookahead: lookahead) else { return nil }
+        return (match.duration, match.title)
+    }
+
+    func bestStudyEventDetails(lookahead: TimeInterval = 300) -> CalendarStudyMatch? {
         let authorized: Bool
         if #available(iOS 17, *) {
             authorized = authStatus == .fullAccess
@@ -124,6 +135,11 @@ final class CalendarService: ObservableObject {
             ? event.endDate.timeIntervalSince(now)
             : event.endDate.timeIntervalSince(event.startDate)
         guard duration > 0 else { return nil }
-        return (duration, event.title ?? "Study")
+        return CalendarStudyMatch(
+            identifier: event.eventIdentifier ?? "\(event.startDate.timeIntervalSince1970)-\(event.endDate.timeIntervalSince1970)",
+            title: event.title ?? "Study",
+            duration: duration,
+            endDate: event.endDate
+        )
     }
 }

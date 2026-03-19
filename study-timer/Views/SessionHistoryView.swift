@@ -40,51 +40,83 @@ struct SessionHistoryView: View {
         }
     }
 
+    private var thisMonthSessions: [StudySession] {
+        let calendar = Calendar.current
+        guard let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: Date())) else {
+            return []
+        }
+        return sessions.filter { $0.startDate >= monthStart }
+    }
+
+    private var thisMonthCompletedCount: Int {
+        thisMonthSessions.filter(\.wasCompleted).count
+    }
+
+    private var thisMonthHours: Double {
+        Double(thisMonthSessions.reduce(0) { $0 + $1.completedSeconds }) / 3600.0
+    }
+
     var body: some View {
-        List {
-            Section {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 14) {
                 summaryHeader
-                    .listRowInsets(EdgeInsets(top: 10, leading: 0, bottom: 10, trailing: 0))
-                    .listRowBackground(Color.clear)
-            }
+                    .padding(.top, 12)
 
-            if sessions.isEmpty {
-                Section {
+                Picker("Filter", selection: $filterType) {
+                    ForEach(SessionTypeFilter.allCases, id: \.self) { filter in
+                        Text(filter.rawValue).tag(filter)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+
+                if sessions.isEmpty {
                     emptyState
-                        .listRowBackground(Color.clear)
-                }
-            } else {
-                Section {
-                    Picker("Filter", selection: $filterType) {
-                        ForEach(SessionTypeFilter.allCases, id: \.self) { filter in
-                            Text(filter.rawValue).tag(filter)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0))
-                }
+                        .glassCard(level: .raised)
+                        .padding(.horizontal)
+                } else {
+                    ForEach(groupedSessions, id: \.0) { dateString, daySessions in
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(dateString)
+                                .font(.system(size: 13, weight: .bold, design: .rounded))
+                                .foregroundStyle(theme.textSecondary)
+                                .padding(.horizontal, 4)
 
-                ForEach(groupedSessions, id: \.0) { dateString, daySessions in
-                    Section(dateString) {
-                        ForEach(daySessions, id: \.id) { session in
-                            NavigationLink {
-                                SessionDetailView(session: session)
-                                    .environmentObject(theme)
-                            } label: {
-                                SessionRow(session: session, accentColor: theme.accentTheme.color)
+                            VStack(spacing: 0) {
+                                ForEach(daySessions, id: \.id) { session in
+                                    NavigationLink {
+                                        SessionDetailView(session: session)
+                                            .environmentObject(theme)
+                                    } label: {
+                                        SessionRow(session: session, accentColor: theme.accentTheme.color)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .contextMenu {
+                                        Button(role: .destructive) {
+                                            deleteSession(session)
+                                        } label: {
+                                            Label("Delete Session", systemImage: "trash")
+                                        }
+                                    }
+
+                                    if session.id != daySessions.last?.id {
+                                        Divider()
+                                            .overlay(theme.borderSoft)
+                                            .padding(.leading, 50)
+                                    }
+                                }
                             }
-                            .listRowBackground(Color.white.opacity(0.05))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .glassCard(level: .raised)
                         }
-                        .onDelete { offsets in
-                            deleteSession(from: daySessions, at: offsets)
-                        }
+                        .padding(.horizontal)
                     }
                 }
             }
+            .padding(.bottom, 24)
         }
         .navigationTitle("Session History")
-        .scrollContentBackground(.hidden)
         .background(AppBackground(theme: theme))
         .toolbarColorScheme(.dark, for: .navigationBar)
         .accessibilityLabel("Session History")
@@ -102,8 +134,8 @@ struct SessionHistoryView: View {
                 .foregroundStyle(.white)
 
             HStack(spacing: 12) {
-                summaryPill(title: "\(sessions.count) total", icon: "clock.arrow.circlepath")
-                summaryPill(title: "\(filteredSessions.filter(\.wasCompleted).count) completed", icon: "checkmark.circle.fill")
+                summaryPill(title: "\(thisMonthCompletedCount)/\(thisMonthSessions.count) this month", icon: "calendar")
+                summaryPill(title: String(format: "%.1fh logged", thisMonthHours), icon: "clock.fill")
             }
         }
         .padding(22)
@@ -141,11 +173,8 @@ struct SessionHistoryView: View {
         .padding(.vertical, 40)
     }
 
-    private func deleteSession(from daySessions: [StudySession], at offsets: IndexSet) {
-        for index in offsets {
-            let session = daySessions[index]
-            modelContext.delete(session)
-        }
+    private func deleteSession(_ session: StudySession) {
+        modelContext.delete(session)
         try? modelContext.save()
     }
 }
@@ -175,6 +204,25 @@ struct SessionRow: View {
         case .study: return "Study"
         case .shortBreak: return "Short Break"
         case .longBreak: return "Long Break"
+        }
+    }
+
+    private var rowBackground: Color {
+        switch session.sessionType {
+        case .study: return accentColor.opacity(0.10)
+        case .shortBreak: return Color.green.opacity(0.10)
+        case .longBreak: return Color.orange.opacity(0.10)
+        }
+    }
+
+    private var outcomeColor: Color {
+        switch session.outcome {
+        case .timerCompleted:
+            return .green
+        case .finishedEarly:
+            return .mint
+        case .skipped, .reset, .interrupted:
+            return .orange
         }
     }
 
@@ -222,6 +270,10 @@ struct SessionRow: View {
                     .font(.system(size: 13, design: .rounded))
                     .foregroundStyle(.white.opacity(0.6))
 
+                Text(session.outcomeLabel)
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(outcomeColor)
+
                 // Inline indicators: focus stars + goal result
                 if session.type == "study" {
                     HStack(spacing: 8) {
@@ -256,12 +308,21 @@ struct SessionRow: View {
             Spacer()
 
             Image(systemName: session.wasCompleted ? "checkmark.circle.fill" : "xmark.circle")
-                .foregroundStyle(session.wasCompleted ? .green : .red.opacity(0.8))
+                .foregroundStyle(session.wasCompleted ? outcomeColor : .red.opacity(0.8))
                 .font(.system(size: 18))
         }
-        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(rowBackground)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                )
+        )
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(typeLabel) session, \(durationText), \(session.wasCompleted ? "completed" : "incomplete")")
+        .accessibilityLabel("\(typeLabel) session, \(durationText), \(session.outcomeLabel)")
     }
 }
 
@@ -308,6 +369,17 @@ struct SessionDetailView: View {
         return m > 0 ? "\(m)m \(s)s" : "\(s)s"
     }
 
+    private var outcomeColor: Color {
+        switch session.outcome {
+        case .timerCompleted:
+            return .green
+        case .finishedEarly:
+            return .mint
+        case .skipped, .reset, .interrupted:
+            return .orange
+        }
+    }
+
     private var distractionTags: [String] {
         guard let d = session.distractions, !d.isEmpty else { return [] }
         return d.components(separatedBy: ",")
@@ -346,7 +418,7 @@ struct SessionDetailView: View {
                         Spacer()
                         Image(systemName: session.wasCompleted ? "checkmark.circle.fill" : "xmark.circle.fill")
                             .font(.system(size: 26))
-                            .foregroundStyle(session.wasCompleted ? .green : .red.opacity(0.8))
+                            .foregroundStyle(session.wasCompleted ? outcomeColor : .red.opacity(0.8))
                     }
 
                     Divider().overlay(Color.white.opacity(0.1))
@@ -358,6 +430,17 @@ struct SessionDetailView: View {
                     }
                     .font(.system(size: 13, design: .rounded))
                     .foregroundStyle(.white.opacity(0.6))
+
+                    HStack {
+                        Label(session.outcomeLabel, systemImage: session.wasCompleted ? "flag.checkered.circle.fill" : "xmark.octagon.fill")
+                            .foregroundStyle(outcomeColor)
+                        Spacer()
+                        if session.sessionType == .study {
+                            Text(session.earnedCycleCredit ? "Cycle credit earned" : "No cycle credit")
+                                .foregroundStyle(.white.opacity(0.5))
+                        }
+                    }
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
                 }
                 .padding(20)
                 .glassCard()

@@ -6,12 +6,15 @@
 //
 
 import SwiftUI
+import EventKit
+import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject var timerVM: TimerViewModel
     @EnvironmentObject var statsVM: StatsViewModel
     @EnvironmentObject var theme: ThemeManager
     @ObservedObject private var premium = PremiumAccess.shared
+    @StateObject private var calendarService = CalendarService.shared
     @State private var iCloudSyncEnabled: Bool = UserDefaults.standard.bool(forKey: "iCloudSyncEnabled")
     @State private var dailyReminderEnabled: Bool = DailyReminderService.shared.isEnabled
     @State private var reminderTime: Date = {
@@ -120,25 +123,58 @@ struct SettingsView: View {
                 } label: {
                     settingsLinkRow(title: "Study Planner", subtitle: "Map your next sessions before you begin", systemImage: "list.bullet.clipboard.fill")
                 }
+
+                NavigationLink {
+                    DayTimelineView()
+                        .environmentObject(theme)
+                        .environmentObject(timerVM)
+                } label: {
+                    settingsLinkRow(title: "Plan vs Reality", subtitle: "Compare calendar events with actual study sessions", systemImage: "calendar.badge.clock")
+                }
+
+                HStack(spacing: 14) {
+                    settingsIcon("calendar")
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Calendar Access")
+                        Text(calendarAccessSubtitle)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
+                    Spacer()
+                    if showsCalendarRequestButton {
+                        Button(calendarActionTitle) {
+                            handleCalendarAccessAction()
+                        }
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.accentTheme.color)
+                        .buttonStyle(.plain)
+                    } else {
+                        Text(calendarStatusText)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(calendarStatusColor)
+                    }
+                }
             } header: {
                 sectionHeader("Planning & Insights")
             }
 
             Section {
-                Toggle(isOn: $iCloudSyncEnabled) {
-                    Label("iCloud Sync", systemImage: "icloud.fill")
-                }
-                .onChange(of: iCloudSyncEnabled) {
-                    UserDefaults.standard.set(iCloudSyncEnabled, forKey: "iCloudSyncEnabled")
-                    if iCloudSyncEnabled {
-                        CloudSyncService.shared.pushSettings(timerVM.settings)
+                if AppCapabilities.supportsICloudSync {
+                    Toggle(isOn: $iCloudSyncEnabled) {
+                        Label("iCloud Sync", systemImage: "icloud.fill")
                     }
-                }
+                    .onChange(of: iCloudSyncEnabled) {
+                        UserDefaults.standard.set(iCloudSyncEnabled, forKey: "iCloudSyncEnabled")
+                        if iCloudSyncEnabled {
+                            CloudSyncService.shared.pushSettings(timerVM.settings)
+                        }
+                    }
 
-                if iCloudSyncEnabled {
-                    Text("Your timer preferences sync across devices using iCloud.")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.5))
+                    if iCloudSyncEnabled {
+                        Text("Your timer preferences sync across devices using iCloud.")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.5))
+                    }
                 }
 
                 NavigationLink {
@@ -212,7 +248,7 @@ struct SettingsView: View {
                         settingsIcon(premium.isPremium ? "checkmark.seal.fill" : "star.circle.fill")
                         VStack(alignment: .leading, spacing: 3) {
                             Text(premium.isPremium ? "Premium" : "Go Premium")
-                            Text(premium.isPremium ? "All ads are off across the app" : "Remove all ads across the app with a one-time upgrade")
+                            Text(premium.isPremium ? "Sponsored interruptions are turned off" : "Remove post-session ads with a one-time upgrade")
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.5))
                         }
@@ -241,7 +277,7 @@ struct SettingsView: View {
         .toolbarColorScheme(.dark, for: .navigationBar)
         .onChange(of: timerVM.settings) {
             timerVM.saveSettings()
-            if iCloudSyncEnabled {
+            if AppCapabilities.supportsICloudSync && iCloudSyncEnabled {
                 CloudSyncService.shared.pushSettings(timerVM.settings)
             }
         }
@@ -316,6 +352,75 @@ struct SettingsView: View {
             Spacer()
             Text(value)
                 .foregroundStyle(.white.opacity(0.5))
+        }
+    }
+
+    private var isCalendarAuthorized: Bool {
+        if #available(iOS 17, *) {
+            return calendarService.authStatus == .fullAccess
+        }
+        return calendarService.authStatus == .authorized
+    }
+
+    private var showsCalendarRequestButton: Bool {
+        switch calendarService.authStatus {
+        case .notDetermined, .denied, .restricted:
+            return true
+        case .authorized, .fullAccess, .writeOnly:
+            return false
+        @unknown default:
+            return true
+        }
+    }
+
+    private var calendarActionTitle: String {
+        switch calendarService.authStatus {
+        case .notDetermined:
+            return "Allow"
+        case .denied, .restricted:
+            return "Open Settings"
+        default:
+            return "Manage"
+        }
+    }
+
+    private var calendarStatusText: String {
+        isCalendarAuthorized ? "Connected" : "Unavailable"
+    }
+
+    private var calendarStatusColor: Color {
+        isCalendarAuthorized ? .green : .orange
+    }
+
+    private var calendarAccessSubtitle: String {
+        switch calendarService.authStatus {
+        case .notDetermined:
+            return "Allow access to use calendar-powered planning and focus sessions"
+        case .denied:
+            return "Calendar access is off. Enable it in the system Settings app"
+        case .restricted:
+            return "Calendar access is restricted on this device"
+        case .authorized, .fullAccess:
+            return "Events can shape your timer and show up in the timeline view"
+        case .writeOnly:
+            return "Calendar write-only access is on; full access is needed to read events"
+        @unknown default:
+            return "Calendar access status is unavailable"
+        }
+    }
+
+    private func handleCalendarAccessAction() {
+        switch calendarService.authStatus {
+        case .notDetermined:
+            Task { await calendarService.requestAccess() }
+        case .denied, .restricted, .writeOnly:
+            guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+            UIApplication.shared.open(url)
+        case .authorized, .fullAccess:
+            break
+        @unknown default:
+            guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+            UIApplication.shared.open(url)
         }
     }
 }

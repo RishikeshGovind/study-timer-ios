@@ -185,7 +185,7 @@ struct OnboardingView: View {
                 .multilineTextAlignment(.leading)
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
-                ForEach([15, 25, 45, 60], id: \ .self) { minutes in
+                ForEach([15, 25, 45, 60], id: \.self) { minutes in
                     Button {
                         selectedMinutes = minutes
                     } label: {

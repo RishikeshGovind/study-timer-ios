@@ -11,7 +11,11 @@ import SwiftData
 
 struct FocusScoreView: View {
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var theme: ThemeManager
     @State private var score = FocusScoreResult(total: 0, completion: 0, consistency: 0, focusQuality: 0, goalRate: 0)
+    @State private var ringProgress: Double = 0
+
+    private var p: ThemeManager.StatsPalette { theme.statsPalette }
 
     var body: some View {
         ScrollView {
@@ -24,14 +28,14 @@ struct FocusScoreView: View {
             .padding(.vertical)
         }
         .navigationTitle("Focus Score")
-        .background(
-            LinearGradient(
-                colors: [Color(red: 0.06, green: 0.07, blue: 0.14), Color(red: 0.08, green: 0.09, blue: 0.18)],
-                startPoint: .top, endPoint: .bottom
-            ).ignoresSafeArea()
-        )
+        .background(AppBackground(theme: theme))
         .toolbarColorScheme(.dark, for: .navigationBar)
-        .onAppear { computeScore() }
+        .onAppear {
+            computeScore()
+            withAnimation(.spring(response: 0.75, dampingFraction: 0.86)) {
+                ringProgress = Double(score.total) / 100.0
+            }
+        }
     }
 
     // MARK: - Score Ring
@@ -42,7 +46,7 @@ struct FocusScoreView: View {
             Circle()
                 .fill(
                     RadialGradient(
-                        colors: [gradeColor.opacity(0.3), .clear],
+                        colors: [gradeColor.opacity(0.35), p.magenta.opacity(0.16), .clear],
                         center: .center,
                         startRadius: 30,
                         endRadius: 140
@@ -53,18 +57,18 @@ struct FocusScoreView: View {
 
             // Track
             Circle()
-                .stroke(Color.white.opacity(0.08), lineWidth: 16)
+                .stroke(Color.white.opacity(0.12), lineWidth: 14)
                 .frame(width: 180, height: 180)
 
             // Progress
             Circle()
-                .trim(from: 0, to: Double(score.total) / 100.0)
+                .trim(from: 0, to: ringProgress)
                 .stroke(
                     AngularGradient(
-                        colors: [gradeColor.opacity(0.5), gradeColor],
+                        colors: [p.amber, p.coral, p.magenta, p.cyan, p.amber],
                         center: .center
                     ),
-                    style: StrokeStyle(lineWidth: 16, lineCap: .round)
+                    style: StrokeStyle(lineWidth: 14, lineCap: .round)
                 )
                 .frame(width: 180, height: 180)
                 .rotationEffect(.degrees(-90))
@@ -73,10 +77,10 @@ struct FocusScoreView: View {
             VStack(spacing: 4) {
                 Text("\(score.total)")
                     .font(.system(size: 52, weight: .heavy, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(p.textPrimary)
                 Text("out of 100")
                     .font(.system(size: 13, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(p.textMuted)
             }
         }
     }
@@ -89,7 +93,9 @@ struct FocusScoreView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 8)
             .foregroundStyle(.white)
-            .background(gradeColor)
+            .background(
+                LinearGradient(colors: [gradeColor.opacity(0.82), p.magenta.opacity(0.75)], startPoint: .leading, endPoint: .trailing)
+            )
             .clipShape(Capsule())
     }
 
@@ -99,34 +105,33 @@ struct FocusScoreView: View {
         VStack(spacing: 12) {
             Text("Breakdown")
                 .font(.system(size: 17, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
+                .foregroundStyle(p.textPrimary)
 
-            HStack(spacing: 12) {
-                componentCard(title: "Completion", points: score.completion, max: 25, icon: "checkmark.circle.fill", color: .green)
-                componentCard(title: "Consistency", points: score.consistency, max: 25, icon: "flame.fill", color: .orange)
+            VStack(spacing: 10) {
+                componentRow(title: "Completion", points: score.completion, max: 25, icon: "checkmark.circle.fill", color: p.mint)
+                componentRow(title: "Consistency", points: score.consistency, max: 25, icon: "flame.fill", color: p.amber)
+                componentRow(title: "Focus", points: score.focusQuality, max: 25, icon: "brain.head.profile", color: p.magenta)
+                componentRow(title: "Goals Met", points: score.goalRate, max: 25, icon: "target", color: p.cyan)
             }
-            HStack(spacing: 12) {
-                componentCard(title: "Focus", points: score.focusQuality, max: 25, icon: "brain.head.profile", color: .purple)
-                componentCard(title: "Goals Met", points: score.goalRate, max: 25, icon: "target", color: .blue)
-            }
+            .padding(14)
+            .glassCard()
         }
         .padding(.horizontal)
     }
 
-    private func componentCard(title: String, points: Int, max: Int, icon: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private func componentRow(title: String, points: Int, max: Int, icon: String, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Image(systemName: icon)
                     .foregroundStyle(color)
+                Text(title)
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(p.textPrimary)
                 Spacer()
                 Text("\(points)/\(max)")
                     .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(p.textMuted)
             }
-
-            Text(title)
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white)
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -140,11 +145,6 @@ struct FocusScoreView: View {
             }
             .frame(height: 6)
         }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 16)
-                .fill(Color.white.opacity(0.05))
-        )
     }
 
     // MARK: - Tips
@@ -153,7 +153,7 @@ struct FocusScoreView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("How to improve")
                 .font(.system(size: 17, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
+                .foregroundStyle(p.textPrimary)
 
             if score.completion < 20 {
                 tipRow(icon: "checkmark.circle", text: "Try to complete sessions instead of resetting early.")
@@ -172,21 +172,18 @@ struct FocusScoreView: View {
             }
         }
         .padding()
-        .background(
-            RoundedRectangle(cornerRadius: 18)
-                .fill(Color.white.opacity(0.05))
-        )
+        .glassCard(level: .raised)
         .padding(.horizontal)
     }
 
     private func tipRow(icon: String, text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: icon)
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(p.textMuted)
                 .frame(width: 20)
             Text(text)
                 .font(.system(size: 13, design: .rounded))
-                .foregroundStyle(.white.opacity(0.6))
+                .foregroundStyle(p.textSecondary)
         }
     }
 
@@ -210,25 +207,11 @@ struct FocusScoreView: View {
         let descriptor = FetchDescriptor<StudySession>(predicate: predicate)
         let sessions = (try? modelContext.fetch(descriptor)) ?? []
 
-        // Calculate streak
-        var streak = 0
-        var checkDate = Date()
-        while true {
-            let dayStart = calendar.startOfDay(for: checkDate)
-            guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { break }
-            let dayPred = #Predicate<StudySession> {
-                $0.type == "study" && $0.startDate >= dayStart && $0.startDate < dayEnd
-            }
-            let dayDesc = FetchDescriptor<StudySession>(predicate: dayPred)
-            let daySessions = (try? modelContext.fetch(dayDesc)) ?? []
-            if daySessions.contains(where: \.wasCompleted) {
-                streak += 1
-                guard let prev = calendar.date(byAdding: .day, value: -1, to: checkDate) else { break }
-                checkDate = prev
-            } else {
-                break
-            }
-        }
+        let streak = StudySessionAnalytics.activeStreak(
+            from: sessions,
+            referenceDate: Date(),
+            calendar: calendar
+        )
 
         score = FocusScoreService.computeScore(sessions: sessions, streak: streak)
     }
@@ -237,5 +220,6 @@ struct FocusScoreView: View {
 #Preview {
     NavigationStack {
         FocusScoreView()
+            .environmentObject(ThemeManager())
     }
 }

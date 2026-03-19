@@ -19,6 +19,7 @@ final class LiveActivityService {
     func startActivity(sessionType: SessionType,
                        totalSeconds: Int,
                        remainingSeconds: Int) {
+        guard AppCapabilities.supportsLiveActivities else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
         let attributes = StudyTimerAttributes(
@@ -51,6 +52,7 @@ final class LiveActivityService {
                         totalSeconds: Int,
                         sessionLabel: String,
                         isRunning: Bool) {
+        guard AppCapabilities.supportsLiveActivities else { return }
         let state = StudyTimerAttributes.ContentState(
             remainingSeconds: remainingSeconds,
             totalSeconds: totalSeconds,
@@ -66,6 +68,10 @@ final class LiveActivityService {
 
     /// End the current Live Activity.
     func endActivity() {
+        guard AppCapabilities.supportsLiveActivities else {
+            currentActivity = nil
+            return
+        }
         let finalState = StudyTimerAttributes.ContentState(
             remainingSeconds: 0,
             totalSeconds: 0,

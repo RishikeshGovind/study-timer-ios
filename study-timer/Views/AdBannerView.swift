@@ -2,11 +2,10 @@
 //  AdBannerView.swift
 //  study-timer
 //
-//  Focus Study Timer – Google AdMob banner integration via UIViewRepresentable.
-//  Replace the test ad unit ID with your real one before release.
+//  Focus Study Timer – Interstitial ad configuration and presentation.
 //
 
-import SwiftUI
+import Foundation
 import Combine
 #if canImport(GoogleMobileAds)
 import GoogleMobileAds
@@ -15,53 +14,17 @@ import UIKit
 
 // MARK: - Ad Configuration
 
-/// Centralized ad configuration.
+/// Centralized ad configuration for the shipping interstitial-only model.
 enum AdConfig {
-    /// Set to false during development to show placeholder instead of real ads.
+    /// Master kill switch for all ads.
     static let adsEnabled = true
 
     /// AdMob App ID configured in AdMob console.
     /// Also add the same value to Info.plist as GADApplicationIdentifier.
     static let appID = "ca-app-pub-3384711808308668~3009751498"
 
-    /// AdMob banner unit ID. Replace with your real ID before publishing.
-    /// Test ID: ca-app-pub-3940256099942544/2934735716
-    static let bannerAdUnitID = "ca-app-pub-3940256099942544/2934735716"
-
     /// Interstitial unit used after completed study sessions.
     static let interstitialAdUnitID = "ca-app-pub-3384711808308668/1836270629"
-}
-
-// MARK: - Placeholder Banner (no SDK dependency)
-
-/// A simple ad placeholder that works without the AdMob SDK.
-/// Replace this with the real GADBannerView UIViewRepresentable when you add the SDK.
-struct AdBannerView: View {
-    let placement: AdPlacement
-
-    @ObservedObject private var adPolicy = AdPolicyManager.shared
-    @ObservedObject private var premium = PremiumAccess.shared
-
-    init(placement: AdPlacement) {
-        self.placement = placement
-    }
-
-    var body: some View {
-        if adPolicy.shouldShowBanner(on: placement) {
-            HStack {
-                Image(systemName: "megaphone.fill")
-                    .foregroundStyle(.white.opacity(0.5))
-                Text("Ad Space")
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.5))
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 50)
-            .background(Color.white.opacity(0.06))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .padding(.horizontal)
-        }
-    }
 }
 
 // MARK: - Interstitial Ad Helper
@@ -169,10 +132,3 @@ final class InterstitialAdManager: ObservableObject {
     }
 }
 #endif
-
-#Preview {
-    VStack {
-        Spacer()
-        AdBannerView(placement: .statsDashboard)
-    }
-}

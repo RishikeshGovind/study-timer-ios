@@ -9,13 +9,6 @@ import Foundation
 import Combine
 import StoreKit
 
-/// Screen locations where banner ads are allowed.
-enum AdPlacement {
-    case statsDashboard
-    case sessionHistory
-    case settings
-}
-
 /// Shared premium access state persisted in UserDefaults.
 @MainActor
 final class PremiumAccess: ObservableObject {
@@ -48,7 +41,7 @@ final class PremiumAccess: ObservableObject {
     }
 }
 
-/// Ad pacing and placement decisions designed to protect focus UX.
+/// Interstitial pacing decisions designed to protect focus UX.
 @MainActor
 final class AdPolicyManager: ObservableObject {
     static let shared = AdPolicyManager()
@@ -62,19 +55,14 @@ final class AdPolicyManager: ObservableObject {
     private let defaults = UserDefaults.standard
     private let calendar = Calendar.current
 
-    // Policy knobs
-    private let usageMinutesPerInterstitial = 15
+    // Policy knobs tuned for a lighter-touch monetization strategy.
+    private let usageMinutesPerInterstitial = 20
     private let onboardingGraceDays = 3
 
     private init() {
         if defaults.object(forKey: Keys.installDate) == nil {
             defaults.set(Date(), forKey: Keys.installDate)
         }
-    }
-
-    func shouldShowBanner(on placement: AdPlacement) -> Bool {
-        let _ = placement
-        return false
     }
 
     /// Track foreground usage so ad pacing is based on active app time.

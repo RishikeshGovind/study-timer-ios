@@ -18,15 +18,30 @@ struct SubjectSlice: Identifiable {
 
 struct EnhancedStatsView: View {
     @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var theme: ThemeManager
     @State private var monthlyData: [DailyStudyStats] = []
     @State private var subjectBreakdown: [SubjectSlice] = []
     @State private var totalSessions: Int = 0
     @State private var totalHours: Double = 0
     @State private var avgSessionMinutes: Int = 0
     @State private var selectedMonth: Date = Date()
+    @State private var weeklyData: [DailyStudyStats] = []
+    @State private var currentStreak: Int = 0
+    @State private var subjectMinutesByDay: [Date: [String: Int]] = [:]
+
+    private var p: ThemeManager.StatsPalette { theme.statsPalette }
 
     private let subjectColors: [Color] = [
-        .blue, .purple, .pink, .orange, .teal, .mint, .indigo, .cyan, .yellow, .green
+        Color(red: 0.27, green: 0.60, blue: 0.98),
+        Color(red: 0.62, green: 0.37, blue: 0.93),
+        Color(red: 0.35, green: 0.84, blue: 0.78),
+        Color(red: 0.95, green: 0.60, blue: 0.30),
+        Color(red: 0.40, green: 0.73, blue: 0.98),
+        Color(red: 0.95, green: 0.42, blue: 0.58),
+        Color(red: 0.56, green: 0.90, blue: 0.46),
+        Color(red: 0.85, green: 0.52, blue: 0.95),
+        Color(red: 0.95, green: 0.74, blue: 0.32),
+        Color(red: 0.33, green: 0.90, blue: 0.85)
     ]
 
     private struct HeatCell {
@@ -38,24 +53,249 @@ struct EnhancedStatsView: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 28) {
                 lifetimeHero
+                activeStreakCard
                 monthNavigator
                 monthlyHeatMap
-                monthlyAreaChart
-                subjectSection
+                weeklyTrendCard
+                dailyStudyBarsCard
+                subjectDistributionCard
                 insightsRow
             }
             .padding(.bottom, 24)
         }
-        .background(
-            LinearGradient(
-                colors: [Color(red: 0.06, green: 0.07, blue: 0.14), Color(red: 0.08, green: 0.09, blue: 0.18)],
-                startPoint: .top, endPoint: .bottom
-            ).ignoresSafeArea()
-        )
+        .background(AppBackground(theme: theme))
         .toolbarColorScheme(.dark, for: .navigationBar)
         .navigationTitle("Detailed Stats")
         .onAppear { loadData() }
         .onChange(of: selectedMonth) { loadData() }
+    }
+
+    // MARK: - Plan-style cards
+
+    private var activeStreakCard: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle()
+                    .fill(LinearGradient(colors: [p.coral, p.amber], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(width: 50, height: 50)
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(.white)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(currentStreak > 0 ? "Active Streak!" : "Start Your Streak")
+                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .foregroundStyle(p.textPrimary)
+                Text(currentStreak > 0 ? "Keep the momentum going" : "Complete one study session to begin")
+                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                    .foregroundStyle(p.textSecondary)
+            }
+
+            Spacer()
+        }
+        .padding(18)
+        .glassCard(level: .raised)
+        .padding(.horizontal)
+    }
+
+    private var weeklyTrendCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("This Week")
+                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                    .foregroundStyle(p.textPrimary)
+                Spacer()
+                Text(formatDuration(weeklyData.reduce(0) { $0 + $1.totalStudySeconds }))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(p.textMuted)
+            }
+
+            if weeklyData.allSatisfy({ $0.totalStudySeconds == 0 }) {
+                emptyChart
+            } else {
+                Chart(weeklyData) { day in
+                    AreaMark(
+                        x: .value("Day", day.date, unit: .day),
+                        y: .value("Minutes", day.totalStudySeconds / 60)
+                    )
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [p.cyan.opacity(0.28), p.cyan.opacity(0.02)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .interpolationMethod(.catmullRom)
+
+                    LineMark(
+                        x: .value("Day", day.date, unit: .day),
+                        y: .value("Minutes", day.totalStudySeconds / 60)
+                    )
+                    .foregroundStyle(p.cyan)
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .interpolationMethod(.catmullRom)
+
+                    PointMark(
+                        x: .value("Day", day.date, unit: .day),
+                        y: .value("Minutes", day.totalStudySeconds / 60)
+                    )
+                    .foregroundStyle(p.cyan)
+                    .symbolSize(day.totalStudySeconds > 0 ? 24 : 0)
+                }
+                .chartXAxis {
+                    AxisMarks(values: .stride(by: .day)) { _ in
+                        AxisValueLabel(format: .dateTime.weekday(.abbreviated))
+                            .foregroundStyle(p.textMuted)
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.4, dash: [4]))
+                            .foregroundStyle(theme.chartGrid)
+                    }
+                }
+                .frame(height: 175)
+            }
+        }
+        .padding(18)
+        .glassCard(level: .raised)
+        .padding(.horizontal)
+    }
+    
+    private func buildSubjectBars(
+        for day: DailyStudyStats,
+        subjectBreakdown: [SubjectSlice],
+        subjectDayMap: [Date: [String: Int]],
+        maxMinutes: Int
+    ) -> [(color: AnyGradient, barHeight: CGFloat, offset: CGFloat)] {
+        
+        var bars: [(AnyGradient, CGFloat, CGFloat)] = []
+        var yOffset: CGFloat = 0
+
+        for slice in subjectBreakdown {
+            let minutes = subjectDayMap[day.date]?[slice.name] ?? 0
+            let barHeight = CGFloat(minutes) / CGFloat(maxMinutes) * 78
+
+            if minutes > 0 {
+                bars.append((slice.color.gradient, barHeight, yOffset))
+                yOffset += barHeight
+            }
+        }
+
+        return bars
+    }
+
+    private var dailyStudyBarsCard: some View {
+        let maxMinutes = max(weeklyData.map { $0.totalStudySeconds / 60 }.max() ?? 1, 1)
+
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("Daily Study Time")
+                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .foregroundStyle(p.textPrimary)
+
+            HStack(alignment: .bottom, spacing: 10) {
+                ForEach(weeklyData) { day in
+                    let subjectBars = buildSubjectBars(
+                        for: day,
+                        subjectBreakdown: subjectBreakdown,
+                        subjectDayMap: subjectMinutesByDay,
+                        maxMinutes: maxMinutes
+                    )
+                    VStack(spacing: 8) {
+                        ZStack(alignment: .bottom) {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.white.opacity(0.08))
+                                .frame(width: 26, height: 82)
+                            ForEach(Array(subjectBars.enumerated()), id: \.offset) { _, bar in
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(bar.color)
+                                    .frame(width: 20, height: bar.barHeight)
+                                    .offset(y: -bar.offset)
+                            }
+                        }
+                        Text(day.date.formatted(.dateTime.weekday(.narrow)))
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(p.textMuted)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+
+            if !subjectBreakdown.isEmpty {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 110), alignment: .leading)],
+                    alignment: .leading,
+                    spacing: 10
+                ) {
+                    ForEach(subjectBreakdown) { slice in
+                        HStack(spacing: 6) {
+                            Circle().fill(slice.color).frame(width: 8, height: 8)
+                            Text(slice.name)
+                                .font(.system(size: 12, weight: .medium, design: .rounded))
+                                .foregroundStyle(p.textSecondary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(18)
+        .glassCard(level: .raised)
+        .padding(.horizontal)
+    }
+
+    private var subjectDistributionCard: some View {
+        let slices = Array(subjectBreakdown.prefix(4))
+        let total = max(slices.reduce(0) { $0 + $1.minutes }, 1)
+
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("Subject Distribution")
+                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .foregroundStyle(p.textPrimary)
+
+            if slices.isEmpty {
+                emptyChart
+            } else {
+                VStack(spacing: 10) {
+                    ForEach(slices) { slice in
+                        let ratio = CGFloat(slice.minutes) / CGFloat(total)
+                        HStack(spacing: 10) {
+                            HStack(spacing: 7) {
+                                Image(systemName: "book.fill")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(slice.color)
+                                Text(slice.name)
+                                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(p.textPrimary)
+                            }
+                            .frame(width: 96, alignment: .leading)
+
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(Color.white.opacity(0.10))
+                                    Capsule()
+                                        .fill(LinearGradient(colors: [slice.color.opacity(0.95), slice.color.opacity(0.58)], startPoint: .leading, endPoint: .trailing))
+                                        .frame(width: geo.size.width * ratio)
+                                }
+                            }
+                            .frame(height: 10)
+
+                            Text("\(Int(ratio * 100))%")
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                .foregroundStyle(p.textSecondary)
+                                .frame(width: 34, alignment: .trailing)
+                        }
+                        .frame(height: 24)
+                    }
+                }
+            }
+        }
+        .padding(18)
+        .glassCard(level: .raised)
+        .padding(.horizontal)
     }
 
     // MARK: - Monthly heat map calendar
@@ -69,20 +309,20 @@ struct EnhancedStatsView: View {
             HStack {
                 Text("Month at a Glance")
                     .font(.system(size: 17, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(p.textPrimary)
                 Spacer()
                 HStack(spacing: 3) {
                     Text("Less")
                         .font(.system(size: 9, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.4))
-                    ForEach([0.08, 0.26, 0.44, 0.62, 0.80] as [Double], id: \.self) { alpha in
+                        .foregroundStyle(p.textMuted)
+                    ForEach(0..<5, id: \.self) { level in
                         RoundedRectangle(cornerRadius: 3)
-                            .fill(Color.purple.opacity(alpha))
+                            .fill(heatColor(for: CGFloat(level + 1) / 5))
                             .frame(width: 12, height: 12)
                     }
                     Text("More")
                         .font(.system(size: 9, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.4))
+                        .foregroundStyle(p.textMuted)
                 }
             }
             .padding(.horizontal)
@@ -91,7 +331,7 @@ struct EnhancedStatsView: View {
                 ForEach(dayHeaders.indices, id: \.self) { i in
                     Text(dayHeaders[i])
                         .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.35))
+                        .foregroundStyle(p.textMuted)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -109,10 +349,7 @@ struct EnhancedStatsView: View {
             .padding(.horizontal)
         }
         .padding(.vertical, 16)
-        .background(
-            RoundedRectangle(cornerRadius: 22)
-                .fill(Color.white.opacity(0.05))
-        )
+        .glassCard(level: .raised)
         .padding(.horizontal)
     }
 
@@ -153,86 +390,98 @@ struct EnhancedStatsView: View {
             RoundedRectangle(cornerRadius: 5)
                 .fill(cell.date == nil
                       ? Color.clear
-                      : Color.purple.opacity(0.08 + intensity * 0.72))
+                      : (intensity == 0
+                            ? Color.white.opacity(0.07)
+                            : Color.clear))
+
+            if cell.date != nil && intensity > 0 {
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(heatColor(for: intensity))
+            }
 
             if isToday {
                 RoundedRectangle(cornerRadius: 5)
-                    .strokeBorder(Color.white.opacity(0.6), lineWidth: 1.5)
+                    .strokeBorder(Color.white.opacity(0.72), lineWidth: 1.5)
             }
 
             if let date = cell.date {
                 Text(date.formatted(.dateTime.day()))
                     .font(.system(size: 10, weight: isToday ? .black : .regular, design: .rounded))
-                    .foregroundStyle(.white.opacity(intensity > 0 ? 1.0 : 0.3))
+                    .foregroundStyle(.white.opacity(intensity > 0 ? 0.95 : 0.34))
             }
         }
         .frame(maxWidth: .infinity)
         .aspectRatio(1, contentMode: .fit)
     }
 
+    private func heatColor(for intensity: CGFloat) -> LinearGradient {
+        switch intensity {
+        case ..<0.20:
+            return LinearGradient(
+                colors: [Color(red: 0.13, green: 0.24, blue: 0.17), Color(red: 0.18, green: 0.34, blue: 0.23)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        case ..<0.40:
+            return LinearGradient(
+                colors: [Color(red: 0.18, green: 0.38, blue: 0.22), Color(red: 0.24, green: 0.52, blue: 0.30)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        case ..<0.60:
+            return LinearGradient(
+                colors: [Color(red: 0.22, green: 0.54, blue: 0.28), Color(red: 0.32, green: 0.70, blue: 0.38)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        case ..<0.80:
+            return LinearGradient(
+                colors: [Color(red: 0.30, green: 0.66, blue: 0.30), Color(red: 0.44, green: 0.82, blue: 0.42)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        default:
+            return LinearGradient(
+                colors: [Color(red: 0.42, green: 0.78, blue: 0.34), Color(red: 0.62, green: 0.92, blue: 0.48)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+    }
+
     // MARK: - Lifetime hero numbers
 
     private var lifetimeHero: some View {
-        HStack(spacing: 0) {
-            heroMetric(
-                value: "\(totalSessions)",
-                label: "Sessions",
-                gradient: [.blue, .cyan]
-            )
-
-            divider
-
-            heroMetric(
-                value: String(format: "%.1f", totalHours),
-                label: "Hours",
-                gradient: [.purple, .pink]
-            )
-
-            divider
-
-            heroMetric(
-                value: "\(avgSessionMinutes)m",
-                label: "Avg Length",
-                gradient: [.orange, .yellow]
-            )
+        HStack(spacing: 10) {
+            heroChip(value: "\(totalSessions)", label: "Sessions", gradient: [p.cyan, Color(red: 0.52, green: 0.88, blue: 1.0)])
+            heroChip(value: String(format: "%.1f", totalHours), label: "Hours", gradient: [p.magenta, Color(red: 1.0, green: 0.56, blue: 0.90)])
+            heroChip(value: "\(avgSessionMinutes)m", label: "Avg Length", gradient: [p.amber, Color(red: 1.0, green: 0.85, blue: 0.50)])
         }
-        .padding(.vertical, 20)
-        .background(
-            RoundedRectangle(cornerRadius: 24)
-                .fill(Color.white.opacity(0.06))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 24)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [Color.white.opacity(0.2), Color.white.opacity(0.05)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: 0.5
-                        )
-                )
-        )
+        .padding(.vertical, 4)
         .padding(.horizontal)
     }
 
-    private func heroMetric(value: String, label: String, gradient: [Color]) -> some View {
+    private func heroChip(value: String, label: String, gradient: [Color]) -> some View {
         VStack(spacing: 6) {
             Text(value)
-                .font(.system(size: 28, weight: .heavy, design: .rounded))
+                .font(.system(size: 34, weight: .heavy, design: .rounded))
                 .foregroundStyle(
                     LinearGradient(colors: gradient, startPoint: .topLeading, endPoint: .bottomTrailing)
                 )
             Text(label)
                 .font(.system(size: 11, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(p.textMuted)
         }
         .frame(maxWidth: .infinity)
-    }
-
-    private var divider: some View {
-        Rectangle()
-            .fill(Color.white.opacity(0.1))
-            .frame(width: 0.5, height: 40)
+        .padding(.vertical, 16)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(p.cardHero)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(p.strokeStrong, lineWidth: 1)
+                )
+        )
     }
 
     // MARK: - Month navigator
@@ -244,7 +493,7 @@ struct EnhancedStatsView: View {
             } label: {
                 Image(systemName: "chevron.left.circle.fill")
                     .font(.system(size: 28))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(p.textMuted)
             }
 
             Spacer()
@@ -252,10 +501,10 @@ struct EnhancedStatsView: View {
             VStack(spacing: 2) {
                 Text(selectedMonth, format: .dateTime.month(.wide))
                     .font(.system(size: 22, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(p.textPrimary)
                 Text(selectedMonth, format: .dateTime.year())
                     .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(p.textMuted)
             }
 
             Spacer()
@@ -266,7 +515,7 @@ struct EnhancedStatsView: View {
             } label: {
                 Image(systemName: "chevron.right.circle.fill")
                     .font(.system(size: 28))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(p.textMuted)
             }
             .disabled(Calendar.current.isDate(selectedMonth, equalTo: Date(), toGranularity: .month))
         }
@@ -280,12 +529,12 @@ struct EnhancedStatsView: View {
             HStack {
                 Text("Daily Study Time")
                     .font(.system(size: 17, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(p.textPrimary)
                 Spacer()
                 let monthTotal = monthlyData.reduce(0) { $0 + $1.totalStudySeconds } / 60
                 Text("\(monthTotal)m this month")
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(p.textMuted)
             }
             .padding(.horizontal)
 
@@ -299,7 +548,7 @@ struct EnhancedStatsView: View {
                     )
                     .foregroundStyle(
                         LinearGradient(
-                            colors: [Color.purple.opacity(0.5), Color.purple.opacity(0.0)],
+                            colors: [p.magenta.opacity(0.45), p.cyan.opacity(0.0)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -310,7 +559,7 @@ struct EnhancedStatsView: View {
                         x: .value("Day", day.date, unit: .day),
                         y: .value("Min", day.totalStudySeconds / 60)
                     )
-                    .foregroundStyle(Color.purple)
+                    .foregroundStyle(p.cyan)
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                     .interpolationMethod(.catmullRom)
                 }
@@ -323,7 +572,7 @@ struct EnhancedStatsView: View {
                 .chartYAxis {
                     AxisMarks { _ in
                         AxisGridLine(stroke: StrokeStyle(lineWidth: 0.3, dash: [4]))
-                            .foregroundStyle(Color.white.opacity(0.12))
+                            .foregroundStyle(theme.chartGrid)
                         AxisValueLabel()
                             .font(.system(size: 9, design: .rounded))
                     }
@@ -333,10 +582,7 @@ struct EnhancedStatsView: View {
             }
         }
         .padding(.vertical, 16)
-        .background(
-            RoundedRectangle(cornerRadius: 22)
-                .fill(Color.white.opacity(0.05))
-        )
+        .glassCard(level: .raised)
         .padding(.horizontal)
     }
 
@@ -346,7 +592,7 @@ struct EnhancedStatsView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Subject Breakdown")
                 .font(.system(size: 17, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
+                .foregroundStyle(p.textPrimary)
                 .padding(.horizontal)
 
             if subjectBreakdown.isEmpty {
@@ -376,10 +622,7 @@ struct EnhancedStatsView: View {
             }
         }
         .padding(.vertical, 16)
-        .background(
-            RoundedRectangle(cornerRadius: 22)
-                .fill(Color.white.opacity(0.05))
-        )
+        .glassCard(level: .raised)
         .padding(.horizontal)
     }
 
@@ -390,17 +633,17 @@ struct EnhancedStatsView: View {
             HStack {
                 Text(slice.name)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(p.textPrimary)
                 Spacer()
                 Text("\(slice.minutes)m")
                     .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(p.textMuted)
             }
 
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color.white.opacity(0.08))
+                        .fill(theme.surfaceElevated)
                         .frame(height: 8)
 
                     Capsule()
@@ -424,9 +667,9 @@ struct EnhancedStatsView: View {
             )
             insightCard(
                 icon: "clock.badge.checkmark",
-                title: "Longest Session",
-                value: longestSessionLabel,
-                gradient: [.indigo, .purple]
+                title: "Longest Today",
+                value: longestSessionTodayLabel,
+                gradient: [p.amber, p.coral]
             )
         }
         .padding(.horizontal)
@@ -442,20 +685,17 @@ struct EnhancedStatsView: View {
 
             Text(value)
                 .font(.system(size: 17, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
+                .foregroundStyle(p.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
 
             Text(title)
                 .font(.system(size: 11, weight: .medium, design: .rounded))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(p.textMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 18)
-                .fill(Color.white.opacity(0.05))
-        )
+        .glassCard()
     }
 
     private var bestDayLabel: String {
@@ -465,22 +705,23 @@ struct EnhancedStatsView: View {
         return "\(best.date.formatted(.dateTime.month(.abbreviated).day())) · \(min)m"
     }
 
-    private var longestSessionLabel: String {
+    private var longestSessionTodayLabel: String {
         let calendar = Calendar.current
-        let comps = calendar.dateComponents([.year, .month], from: selectedMonth)
-        guard let monthStart = calendar.date(from: comps),
-              let monthEnd = calendar.date(byAdding: .month, value: 1, to: monthStart) else { return "—" }
+        let todayStart = calendar.startOfDay(for: Date())
+        guard let todayEnd = calendar.date(byAdding: .day, value: 1, to: todayStart) else { return "—" }
 
         let predicate = #Predicate<StudySession> {
             $0.type == "study" &&
-            $0.startDate >= monthStart &&
-            $0.startDate < monthEnd
+            $0.startDate >= todayStart &&
+            $0.startDate < todayEnd
         }
         let descriptor = FetchDescriptor<StudySession>(predicate: predicate)
         let sessions = (try? modelContext.fetch(descriptor)) ?? []
         guard let longest = sessions.max(by: { $0.completedSeconds < $1.completedSeconds }),
               longest.completedSeconds > 0 else { return "—" }
-        return "\(longest.completedSeconds / 60)m"
+
+        let minutes = longest.completedSeconds / 60
+        return "\(minutes)m"
     }
 
     // MARK: - Empty chart placeholder
@@ -490,11 +731,11 @@ struct EnhancedStatsView: View {
             Image(systemName: "sparkles")
                 .font(.system(size: 26))
                 .foregroundStyle(
-                    LinearGradient(colors: [.purple, .blue], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    LinearGradient(colors: [p.magenta, p.cyan], startPoint: .topLeading, endPoint: .bottomTrailing)
                 )
             Text("No data this month")
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(p.textMuted)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 130)
@@ -533,17 +774,6 @@ struct EnhancedStatsView: View {
         }
         monthlyData = monthly
 
-        // Subject breakdown with colors
-        var subjectMap: [String: Int] = [:]
-        for session in sessions {
-            let name = session.taskLabelName ?? "Unlabeled"
-            subjectMap[name, default: 0] += session.completedSeconds / 60
-        }
-        subjectBreakdown = subjectMap
-            .sorted { $0.value > $1.value }
-            .enumerated()
-            .map { SubjectSlice(name: $0.element.key, minutes: $0.element.value, color: subjectColors[$0.offset % subjectColors.count]) }
-
         // Lifetime totals
         let allPredicate = #Predicate<StudySession> { $0.type == "study" }
         let allDescriptor = FetchDescriptor<StudySession>(predicate: allPredicate)
@@ -554,11 +784,89 @@ struct EnhancedStatsView: View {
         totalHours = Double(totalSeconds) / 3600
         let completedSessions = allSessions.filter { $0.wasCompleted && $0.completedSeconds > 0 }
         avgSessionMinutes = completedSessions.isEmpty ? 0 : (completedSessions.reduce(0) { $0 + $1.completedSeconds } / completedSessions.count) / 60
+
+        loadWeeklyAndStreak(monthStart: monthStart, monthEnd: monthEnd)
+    }
+
+    private func loadWeeklyAndStreak(monthStart: Date, monthEnd: Date) {
+        let calendar = Calendar.current
+        let todayStart = calendar.startOfDay(for: Date())
+
+        let selectedMonthStart = calendar.startOfDay(for: monthStart)
+        guard let selectedMonthLastDay = calendar.date(byAdding: .day, value: -1, to: monthEnd) else {
+            weeklyData = []
+            currentStreak = 0
+            return
+        }
+
+        // If browsing a past month, anchor the 7-day window to that month's end.
+        // For current month, anchor to today.
+        let referenceDay = min(todayStart, calendar.startOfDay(for: selectedMonthLastDay))
+        let rawWeekStart = calendar.date(byAdding: .day, value: -6, to: referenceDay) ?? referenceDay
+        let weekStart = max(rawWeekStart, selectedMonthStart)
+        let weekEndExclusive = (calendar.date(byAdding: .day, value: 1, to: referenceDay) ?? referenceDay)
+
+        let weeklyPredicate = #Predicate<StudySession> {
+            $0.type == "study" &&
+            $0.startDate >= weekStart &&
+            $0.startDate < weekEndExclusive
+        }
+        let weeklyDescriptor = FetchDescriptor<StudySession>(predicate: weeklyPredicate)
+        let weekSessions = (try? modelContext.fetch(weeklyDescriptor)) ?? []
+
+        var map: [Date: (seconds: Int, completed: Int)] = [:]
+        var weeklySubjectMinutes: [String: Int] = [:]
+        var weeklySubjectMinutesByDay: [Date: [String: Int]] = [:]
+        for s in weekSessions {
+            let day = calendar.startOfDay(for: s.startDate)
+            let old = map[day] ?? (0, 0)
+            map[day] = (old.seconds + s.completedSeconds, old.completed + (s.wasCompleted ? 1 : 0))
+
+            let subject = s.taskLabelName ?? "Unlabeled"
+            weeklySubjectMinutes[subject, default: 0] += s.completedSeconds / 60
+            weeklySubjectMinutesByDay[day, default: [:]][subject, default: 0] += s.completedSeconds / 60
+        }
+
+        var built: [DailyStudyStats] = []
+        let dayCount = max(calendar.dateComponents([.day], from: weekStart, to: referenceDay).day ?? 0, 0) + 1
+        for offset in 0..<dayCount {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: weekStart) else { continue }
+            let normalized = calendar.startOfDay(for: day)
+            let values = map[normalized] ?? (0, 0)
+            built.append(DailyStudyStats(date: normalized, totalStudySeconds: values.seconds, completedSessions: values.completed))
+        }
+        weeklyData = built
+
+        subjectBreakdown = weeklySubjectMinutes
+            .sorted { $0.value > $1.value }
+            .enumerated()
+            .map { SubjectSlice(name: $0.element.key, minutes: $0.element.value, color: subjectColors[$0.offset % subjectColors.count]) }
+        subjectMinutesByDay = weeklySubjectMinutesByDay
+
+        let allPredicate = #Predicate<StudySession> { $0.type == "study" }
+        let allDescriptor = FetchDescriptor<StudySession>(predicate: allPredicate)
+        let allSessions = (try? modelContext.fetch(allDescriptor)) ?? []
+
+        currentStreak = StudySessionAnalytics.activeStreak(
+            from: allSessions,
+            referenceDate: todayStart,
+            calendar: calendar
+        )
+    }
+
+    private func formatDuration(_ seconds: Int) -> String {
+        let hours = seconds / 3600
+        let minutes = (seconds % 3600) / 60
+        if hours > 0 {
+            return "\(hours)h \(minutes)m"
+        }
+        return "\(minutes)m"
     }
 }
 
 #Preview {
     NavigationStack {
         EnhancedStatsView()
+            .environmentObject(ThemeManager())
     }
 }

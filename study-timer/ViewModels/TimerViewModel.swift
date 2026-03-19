@@ -30,6 +30,7 @@ final class TimerViewModel: ObservableObject {
     @Published var sessionIntention: String = ""
     @Published var showIntentionSheet: Bool = false
     @Published var showReflectionSheet: Bool = false
+    @Published var showStudyEndOptions: Bool = false
 
     // Distraction tracking
     @Published var showDistractionPicker: Bool = false
@@ -41,6 +42,9 @@ final class TimerViewModel: ObservableObject {
     // Set when the user explicitly resets mid-event so the next start ignores
     // the still-active calendar event and uses manual settings instead.
     private var skipCalendarOnNextStart = false
+    private var preferManualDurationOnNextStart = false
+    private var suppressedCalendarEventIdentifier: String?
+    private var suppressedCalendarEventEndDate: Date?
 
     // MARK: - Dependencies
 
@@ -49,6 +53,7 @@ final class TimerViewModel: ObservableObject {
     private(set) var modelContext: ModelContext?
     private var cancellables = Set<AnyCancellable>()
     private var sessionStartDate: Date?
+    private var lastObservedPhase: TimerPhase = .idle
 
     // MARK: - Init
 
@@ -63,6 +68,7 @@ final class TimerViewModel: ObservableObject {
         _clockStyle = Published(initialValue: s.clockStyle)
         bindTimerService()
         setupSessionCallbacks()
+        observeCloudSettings()
         observeSiriCommands()
         observeWatchCommands()
     }
@@ -116,19 +122,7 @@ final class TimerViewModel: ObservableObject {
                     HapticsService.shared.countdownTick()
                 }
 
-                // Sync state to Apple Watch
-                WatchConnectivityService.shared.sendTimerState(
-                    isRunning: self.timerService.isRunning,
-                    remainingSeconds: remaining,
-                    totalSeconds: total,
-                    phaseLabel: self.phaseLabel
-                )
-
-                // Persist state for crash recovery
-                self.timerService.persistState(
-                    sessionStartDate: self.sessionStartDate,
-                    taskLabelName: self.currentTaskLabel
-                )
+                self.syncExternalTimerState()
             }
             .store(in: &cancellables)
 
@@ -136,18 +130,38 @@ final class TimerViewModel: ObservableObject {
         timerService.$phase
             .receive(on: RunLoop.main)
             .sink { [weak self] phase in
+                guard let self else { return }
+                let previousPhase = self.lastObservedPhase
+                self.lastObservedPhase = phase
+
                 switch phase {
-                case .idle:       self?.phaseLabel = "Ready"
-                case .study:      self?.phaseLabel = "Study"
-                case .shortBreak: self?.phaseLabel = "Short Break"
-                case .longBreak:  self?.phaseLabel = "Long Break"
+                case .idle:
+                    self.phaseLabel = "Ready"
+                case .study:
+                    self.phaseLabel = "Study"
+                case .shortBreak:
+                    self.phaseLabel = "Short Break"
+                case .longBreak:
+                    self.phaseLabel = "Long Break"
+                }
+
+                // Auto-started breaks/study phases are started inside TimerService,
+                // so we establish a start timestamp here when entering any active phase.
+                if phase != .idle && self.sessionStartDate == nil {
+                    self.sessionStartDate = Date()
+                }
+
+                self.syncExternalTimerState()
+
+                if phase != previousPhase {
+                    self.handlePhaseTransition(to: phase)
                 }
             }
             .store(in: &cancellables)
     }
 
     private func setupSessionCallbacks() {
-        timerService.onSessionComplete = { [weak self] sessionType in
+        timerService.onSessionComplete = { [weak self] sessionType, outcome, earnedCycleCredit, actualSeconds in
             guard let self else { return }
 
             // Persist the session
@@ -161,8 +175,10 @@ final class TimerViewModel: ObservableObject {
                         type: sessionType,
                         startDate: start,
                         durationSeconds: duration,
-                        completedSeconds: duration,
+                        completedSeconds: actualSeconds,
                         wasCompleted: true,
+                        outcome: outcome,
+                        earnedCycleCredit: earnedCycleCredit,
                         taskLabelName: label,
                         intention: intention,
                         distractions: distractionStr
@@ -189,9 +205,6 @@ final class TimerViewModel: ObservableObject {
             case .shortBreak, .longBreak:
                 HapticsService.shared.breakEnded()
             }
-
-            // Fire notification
-            NotificationService.shared.notifySessionComplete(type: sessionType)
 
             // Stop ambient sound between sessions
             AmbientSoundService.shared.stop()
@@ -225,13 +238,18 @@ final class TimerViewModel: ObservableObject {
 
     // MARK: - Actions
 
-    func startStudy() {
+    func startStudy(preferManualDuration: Bool = false) {
         timerService.updateSettings(settings)
         pendingInterstitialAfterReflection = false
+        showStudyEndOptions = false
         sessionStartDate = Date()
+        NotificationService.shared.cancelSessionNotifications()
+        let shouldPreferManualDuration = preferManualDuration || preferManualDurationOnNextStart
+        let calendarEvent = matchedCalendarEventForStart()
+
         // If there is an active or upcoming calendar event, match its duration and use its title.
         // Skipped if the user just explicitly reset (they chose to abandon the calendar event).
-        if !skipCalendarOnNextStart, let calEvent = CalendarService.shared.bestStudyEvent() {
+        if !skipCalendarOnNextStart, !shouldPreferManualDuration, let calEvent = calendarEvent {
             timerService.startStudy(customDuration: calEvent.duration)
             if currentTaskLabel == nil || currentTaskLabel?.isEmpty == true {
                 currentTaskLabel = calEvent.title
@@ -240,8 +258,7 @@ final class TimerViewModel: ObservableObject {
             timerService.startStudy()
         }
         skipCalendarOnNextStart = false
-        startLiveActivity(type: .study)
-        scheduleEndNotification()
+        preferManualDurationOnNextStart = false
         BackgroundAudioService.shared.start()
         // Start ambient sound if one is selected
         if AmbientSoundService.shared.currentSound != .none {
@@ -257,12 +274,14 @@ final class TimerViewModel: ObservableObject {
 
     func pause() {
         timerService.pause()
+        NotificationService.shared.cancelSessionNotifications()
         LiveActivityService.shared.updateActivity(
             remainingSeconds: timerService.remainingSeconds,
             totalSeconds: timerService.totalSeconds,
             sessionLabel: timerService.phaseLabel,
             isRunning: false
         )
+        syncExternalTimerState()
         // Show distraction picker during study phase
         if phase == .study {
             showDistractionPicker = true
@@ -271,46 +290,50 @@ final class TimerViewModel: ObservableObject {
 
     func resume() {
         timerService.resume()
+        scheduleEndNotification()
         LiveActivityService.shared.updateActivity(
             remainingSeconds: timerService.remainingSeconds,
             totalSeconds: timerService.totalSeconds,
             sessionLabel: timerService.phaseLabel,
             isRunning: true
         )
+        syncExternalTimerState()
     }
 
     func reset() {
-        // Record partial session if one was in progress
-        if let start = sessionStartDate, phase != .idle {
-            let elapsed = timerService.totalSeconds - timerService.remainingSeconds
-            let sessionType: SessionType = {
-                switch phase {
-                case .study: return .study
-                case .shortBreak: return .shortBreak
-                case .longBreak: return .longBreak
-                case .idle: return .study
-                }
-            }()
-            statsService?.recordSession(
-                type: sessionType,
-                startDate: start,
-                durationSeconds: timerService.totalSeconds,
-                completedSeconds: elapsed,
-                wasCompleted: false
-            )
-        }
+        recordInterruptedSession(outcome: .reset)
         sessionStartDate = nil
+        sessionDistractions = []
+        showStudyEndOptions = false
         timerService.reset()
         skipCalendarOnNextStart = true
         timerService.clearPersistedState()
         LiveActivityService.shared.endActivity()
-        NotificationService.shared.cancelAll()
+        NotificationService.shared.cancelSessionNotifications()
         BackgroundAudioService.shared.stop()
         AmbientSoundService.shared.stop()
     }
 
     func skip() {
+        suppressCurrentCalendarOverride()
+        recordInterruptedSession(outcome: .skipped)
+        sessionStartDate = nil
+        sessionDistractions = []
+        showStudyEndOptions = false
+        LiveActivityService.shared.endActivity()
+        NotificationService.shared.cancelSessionNotifications()
         timerService.skip()
+    }
+
+    func finishEarly() {
+        guard phase == .study else { return }
+        showStudyEndOptions = false
+        suppressCurrentCalendarOverride()
+
+        let actualSeconds = max(timerService.totalSeconds - timerService.remainingSeconds, 0)
+        let awardCycleCredit = shouldAwardCycleCredit(forActualSeconds: actualSeconds, plannedSeconds: timerService.totalSeconds)
+
+        timerService.finishStudyEarly(awardCycleCredit: awardCycleCredit)
     }
 
     func startOrResume() {
@@ -325,9 +348,40 @@ final class TimerViewModel: ObservableObject {
         isFocusMode.toggle()
     }
 
+    func noteManualDurationSelection() {
+        preferManualDurationOnNextStart = true
+    }
+
     func saveSettings() {
         settings.save()
         timerService.updateSettings(settings)
+
+        // Reflect new durations immediately when idle so profile applies are visible.
+        if phase == .idle && !isRunning {
+            let m = settings.studyMinutes
+            formattedTime = String(format: "%02d:00", m)
+            progress = 0
+            phaseLabel = "Ready"
+        }
+    }
+
+    func applySyncedSettings(_ newSettings: TimerSettings, persistLocally: Bool = true) {
+        settings = newSettings
+        if persistLocally {
+            newSettings.save()
+        }
+        timerService.updateSettings(newSettings)
+
+        if phase == .idle && !isRunning {
+            let minutes = newSettings.studyMinutes
+            formattedTime = String(format: "%02d:00", minutes)
+            progress = 0
+            phaseLabel = "Ready"
+        }
+    }
+
+    func resetCycleCount() {
+        timerService.resetCycleCount()
     }
 
     // MARK: - Live Activity helpers
@@ -341,6 +395,7 @@ final class TimerViewModel: ObservableObject {
     }
 
     private func scheduleEndNotification() {
+        NotificationService.shared.cancelSessionNotifications()
         let seconds = TimeInterval(timerService.remainingSeconds)
         let label = timerService.phaseLabel
         NotificationService.shared.scheduleSessionEndNotification(
@@ -374,6 +429,34 @@ final class TimerViewModel: ObservableObject {
                 self?.pause()
             }
         }
+    }
+
+    private func observeCloudSettings() {
+        NotificationCenter.default.publisher(for: .settingsDidSyncFromCloud)
+            .compactMap { $0.object as? TimerSettings }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] syncedSettings in
+                self?.applySyncedSettings(syncedSettings, persistLocally: false)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func handlePhaseTransition(to phase: TimerPhase) {
+        guard phase != .idle else { return }
+        guard timerService.isRunning else { return }
+
+        switch phase {
+        case .study:
+            startLiveActivity(type: .study)
+        case .shortBreak:
+            startLiveActivity(type: .shortBreak)
+        case .longBreak:
+            startLiveActivity(type: .longBreak)
+        case .idle:
+            break
+        }
+
+        scheduleEndNotification()
     }
 
     // MARK: - Watch Command Observers
@@ -461,5 +544,82 @@ final class TimerViewModel: ObservableObject {
 
     func logDistraction(_ tag: DistractionTag) {
         sessionDistractions.append(tag.rawValue)
+    }
+
+    private func syncExternalTimerState() {
+        WatchConnectivityService.shared.sendTimerState(
+            isRunning: timerService.isRunning,
+            remainingSeconds: timerService.remainingSeconds,
+            totalSeconds: timerService.totalSeconds,
+            phaseLabel: phaseLabel
+        )
+
+        timerService.persistState(
+            sessionStartDate: sessionStartDate,
+            taskLabelName: currentTaskLabel
+        )
+    }
+
+    private func recordInterruptedSession(outcome: SessionOutcome) {
+        guard let start = sessionStartDate, phase != .idle else { return }
+
+        let elapsed = timerService.totalSeconds - timerService.remainingSeconds
+        let completedSeconds = max(elapsed, 0)
+        let intention = sessionIntention.isEmpty ? nil : sessionIntention
+        let distractions = sessionDistractions.isEmpty ? nil : sessionDistractions.joined(separator: ",")
+        let sessionType: SessionType = {
+            switch phase {
+            case .study:
+                return .study
+            case .shortBreak:
+                return .shortBreak
+            case .longBreak:
+                return .longBreak
+            case .idle:
+                return .study
+            }
+        }()
+
+        statsService?.recordSession(
+            type: sessionType,
+            startDate: start,
+            durationSeconds: timerService.totalSeconds,
+            completedSeconds: completedSeconds,
+            wasCompleted: false,
+            outcome: outcome,
+            earnedCycleCredit: false,
+            taskLabelName: currentTaskLabel,
+            intention: intention,
+            distractions: distractions
+        )
+    }
+
+    private func shouldAwardCycleCredit(forActualSeconds actualSeconds: Int, plannedSeconds: Int) -> Bool {
+        guard plannedSeconds > 0 else { return false }
+        let completionRatio = Double(actualSeconds) / Double(plannedSeconds)
+        return completionRatio >= 0.67
+    }
+
+    private func matchedCalendarEventForStart() -> CalendarStudyMatch? {
+        clearExpiredCalendarSuppression()
+        guard let match = CalendarService.shared.bestStudyEventDetails() else { return nil }
+        if match.identifier == suppressedCalendarEventIdentifier {
+            return nil
+        }
+        return match
+    }
+
+    private func suppressCurrentCalendarOverride() {
+        guard let match = CalendarService.shared.bestStudyEventDetails(lookahead: 0) else { return }
+        suppressedCalendarEventIdentifier = match.identifier
+        suppressedCalendarEventEndDate = match.endDate
+    }
+
+    private func clearExpiredCalendarSuppression() {
+        guard let endDate = suppressedCalendarEventEndDate else { return }
+        if Date() >= endDate {
+            suppressedCalendarEventIdentifier = nil
+            suppressedCalendarEventEndDate = nil
+        }
     }
 }
