@@ -42,7 +42,7 @@ struct SessionHistoryView: View {
 
     private var thisMonthSessions: [StudySession] {
         let calendar = Calendar.current
-        guard let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: Date())) else {
+        guard let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: AppClock.now)) else {
             return []
         }
         return sessions.filter { $0.startDate >= monthStart }

@@ -8,7 +8,7 @@
 import SwiftUI
 
 struct ContentView: View {
-    @State private var selectedTab = 0
+    @State private var selectedTab = AppRuntime.isScreenshotMode ? AppRuntime.screenshotInitialTabIndex : 0
     @EnvironmentObject var timerVM: TimerViewModel
     @EnvironmentObject var statsVM: StatsViewModel
     @EnvironmentObject var theme: ThemeManager

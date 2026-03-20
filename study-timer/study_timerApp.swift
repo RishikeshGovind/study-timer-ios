@@ -17,7 +17,7 @@ struct study_timerApp: App {
     @StateObject private var timerVM = TimerViewModel()
     @StateObject private var statsVM = StatsViewModel()
     @StateObject private var theme = ThemeManager()
-    @State private var hasCompletedOnboarding = UserDefaults.standard.bool(forKey: "hasCompletedOnboarding")
+    @State private var hasCompletedOnboarding = AppRuntime.isScreenshotMode || UserDefaults.standard.bool(forKey: "hasCompletedOnboarding")
     private let modelContainerState = ModelContainerState.load()
 
     var body: some Scene {
@@ -39,6 +39,8 @@ struct study_timerApp: App {
                 .tint(theme.accentTheme.color)
                 .onAppear {
                     let context = container.mainContext
+                    AppStoreScreenshotSeeder.applyDemoDefaults()
+                    AppStoreScreenshotSeeder.seedIfNeeded(into: context, referenceDate: AppClock.now)
                     timerVM.configure(modelContext: context)
                     statsVM.configure(modelContext: context)
 #if canImport(GoogleMobileAds)
@@ -60,6 +62,7 @@ struct study_timerApp: App {
                     DailyReminderService.shared.scheduleReminder()
                     // Register Home Screen Quick Actions
                     QuickActionsHandler.shared.registerShortcuts()
+                    statsVM.refresh()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                     AdPolicyManager.shared.appDidBecomeActive()
@@ -82,10 +85,13 @@ private enum ModelContainerState {
 
     static func load() -> ModelContainerState {
         let schema = Schema([StudySession.self, TaskLabel.self, FocusProfile.self, StudyTask.self])
-        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: AppRuntime.isScreenshotMode)
 
         do {
-            return .available(try ModelContainer(for: schema, configurations: [config]))
+            let container = try ModelContainer(for: schema, configurations: [config])
+            AppStoreScreenshotSeeder.applyDemoDefaults()
+            AppStoreScreenshotSeeder.seedIfNeeded(into: container.mainContext, referenceDate: AppClock.now)
+            return .available(container)
         } catch {
             return .failed(error.localizedDescription)
         }

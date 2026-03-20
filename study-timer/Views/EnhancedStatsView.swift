@@ -24,7 +24,7 @@ struct EnhancedStatsView: View {
     @State private var totalSessions: Int = 0
     @State private var totalHours: Double = 0
     @State private var avgSessionMinutes: Int = 0
-    @State private var selectedMonth: Date = Date()
+    @State private var selectedMonth: Date = AppClock.now
     @State private var weeklyData: [DailyStudyStats] = []
     @State private var currentStreak: Int = 0
     @State private var subjectMinutesByDay: [Date: [String: Int]] = [:]
@@ -511,13 +511,13 @@ struct EnhancedStatsView: View {
 
             Button {
                 let next = Calendar.current.date(byAdding: .month, value: 1, to: selectedMonth) ?? selectedMonth
-                if next <= Date() { selectedMonth = next }
+                if next <= AppClock.now { selectedMonth = next }
             } label: {
                 Image(systemName: "chevron.right.circle.fill")
                     .font(.system(size: 28))
                     .foregroundStyle(p.textMuted)
             }
-            .disabled(Calendar.current.isDate(selectedMonth, equalTo: Date(), toGranularity: .month))
+            .disabled(Calendar.current.isDate(selectedMonth, equalTo: AppClock.now, toGranularity: .month))
         }
         .padding(.horizontal, 24)
     }
@@ -707,7 +707,7 @@ struct EnhancedStatsView: View {
 
     private var longestSessionTodayLabel: String {
         let calendar = Calendar.current
-        let todayStart = calendar.startOfDay(for: Date())
+        let todayStart = calendar.startOfDay(for: AppClock.now)
         guard let todayEnd = calendar.date(byAdding: .day, value: 1, to: todayStart) else { return "—" }
 
         let predicate = #Predicate<StudySession> {
@@ -790,7 +790,7 @@ struct EnhancedStatsView: View {
 
     private func loadWeeklyAndStreak(monthStart: Date, monthEnd: Date) {
         let calendar = Calendar.current
-        let todayStart = calendar.startOfDay(for: Date())
+        let todayStart = calendar.startOfDay(for: AppClock.now)
 
         let selectedMonthStart = calendar.startOfDay(for: monthStart)
         guard let selectedMonthLastDay = calendar.date(byAdding: .day, value: -1, to: monthEnd) else {

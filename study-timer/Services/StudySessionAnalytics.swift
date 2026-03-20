@@ -12,7 +12,7 @@ enum StudySessionAnalytics {
     /// A streak day requires at least one completed study session.
     static func activeStreak(
         from sessions: [StudySession],
-        referenceDate: Date = Date(),
+        referenceDate: Date = AppClock.now,
         calendar: Calendar = .current
     ) -> Int {
         let completedDays = Set(

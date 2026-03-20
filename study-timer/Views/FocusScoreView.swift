@@ -200,7 +200,7 @@ struct FocusScoreView: View {
     private func computeScore() {
         // Last 7 days of sessions
         let calendar = Calendar.current
-        guard let weekAgo = calendar.date(byAdding: .day, value: -7, to: Date()) else { return }
+        guard let weekAgo = calendar.date(byAdding: .day, value: -7, to: AppClock.now) else { return }
         let predicate = #Predicate<StudySession> {
             $0.type == "study" && $0.startDate >= weekAgo
         }
@@ -209,7 +209,7 @@ struct FocusScoreView: View {
 
         let streak = StudySessionAnalytics.activeStreak(
             from: sessions,
-            referenceDate: Date(),
+            referenceDate: AppClock.now,
             calendar: calendar
         )
 

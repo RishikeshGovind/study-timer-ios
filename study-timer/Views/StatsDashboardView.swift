@@ -388,8 +388,8 @@ struct StatsDashboardView: View {
 
     private func loadSubjectData() {
         let calendar = Calendar.current
-        let weekStart = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: Date())) ?? Date()
-        let now = Date()
+        let weekStart = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: AppClock.now)) ?? AppClock.now
+        let now = AppClock.now
 
         let predicate = #Predicate<StudySession> {
             $0.type == "study" &&

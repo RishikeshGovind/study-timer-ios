@@ -77,7 +77,7 @@ final class StatsService {
 
     /// Build the aggregated stats snapshot.
     func buildStats() -> StudyStats {
-        let today = Date()
+        let today = AppClock.now
         let todaySessions = studySessions(for: today)
 
         let todayStudySeconds = todaySessions.reduce(0) { $0 + $1.completedSeconds }
